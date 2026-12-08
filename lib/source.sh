@@ -36,11 +36,15 @@ INSTALL_ROOT=""
 
 # Filled while building.
 SRC_VERSION='' SRC_BUILD='' SRC_COMMIT=''
-SRC_DIR='' BUILD_DIR='' STAGE_DIR='' STAGE_MANIFEST=''
+SRC_DIR='' BUILD_DIR='' STAGE_DIR=''
 INSTALL_PREFIX='' INSTALL_LIBDIR=''
 # The previous build, if any: its manifest (copied before anything
 # changes) and its prefix.
-PREVIOUS_MANIFEST='' PREVIOUS_PREFIX=''
+# The checked file lists live in memory, never in files of the work
+# directory: it belongs to the user, and so to anything the build left
+# running, which could change a file between its check and its use as root.
+STAGE_FILES=() PREVIOUS_FILES=()
+PREVIOUS_PREFIX=''
 
 source_supported_versions() {
 	local entry out=()
@@ -227,31 +231,45 @@ _install_path_allowed() {
 # source_stage_manifest : list every file the build installed in the stage,
 # and check that each one goes where the plugin belongs.
 source_stage_manifest() {
-	local path
+	local path listing
 	local -a refused=()
-	STAGE_MANIFEST="$WORK_DIR/manifest.txt"
+	STAGE_FILES=()
 	if ((DRY_RUN)); then
 		return 0
 	fi
 	# Every entry but directories: symlinks, fifos or devices are listed so
 	# that they are refused below, not silently skipped.
-	(cd -- "$STAGE_DIR" && find . ! -type d -print) \
-		| sed 's|^\.||' | LC_ALL=C sort >"$STAGE_MANIFEST"
-	if ! grep -qxF -- "$INSTALL_LIBDIR/xfce4/panel/plugins/libdocklike.so" "$STAGE_MANIFEST"; then
+	listing=$(cd -- "$STAGE_DIR" && find . ! -type d -print | sed 's|^\.||' | LC_ALL=C sort)
+	if [[ -n $listing ]]; then
+		mapfile -t STAGE_FILES <<<"$listing"
+	fi
+	if ! _in_list "$INSTALL_LIBDIR/xfce4/panel/plugins/libdocklike.so" "${STAGE_FILES[@]}"; then
 		die "the build did not produce $INSTALL_LIBDIR/xfce4/panel/plugins/libdocklike.so"
 	fi
-	while IFS= read -r path; do
+	for path in "${STAGE_FILES[@]}"; do
 		if ! _install_path_allowed "$path"; then
 			refused+=("$(printf '%q' "$path") (not a file of the plugin)")
 		elif [[ ! -f $STAGE_DIR$path || -L $STAGE_DIR$path ]]; then
 			refused+=("$(printf '%q' "$path") (not a regular file)")
 		fi
-	done <"$STAGE_MANIFEST"
+	done
 	if ((${#refused[@]})); then
 		log_error "the build installs files this script does not expect:"
 		printf '    %s\n' "${refused[@]}" >&2
 		die "refusing to install this build"
 	fi
+}
+
+# _in_list NEEDLE ITEM... : true when NEEDLE is one of the ITEMs.
+_in_list() {
+	local needle=$1 item
+	shift
+	for item in "$@"; do
+		if [[ $item == "$needle" ]]; then
+			return 0
+		fi
+	done
+	return 1
 }
 
 source_is_installed() {
@@ -283,16 +301,17 @@ source_state_get() {
 # source_snapshot_previous : remember the previous build (if any) before
 # anything changes: its manifest and its prefix.
 source_snapshot_previous() {
-	PREVIOUS_MANIFEST="$WORK_DIR/previous-manifest.txt"
-	PREVIOUS_PREFIX=''
+	local listing
+	PREVIOUS_FILES=() PREVIOUS_PREFIX=''
 	if ((DRY_RUN)); then
 		return 0
 	fi
 	if [[ -r $STATE_DIR/manifest.txt ]]; then
-		LC_ALL=C sort -u -- "$STATE_DIR/manifest.txt" >"$PREVIOUS_MANIFEST"
+		listing=$(LC_ALL=C sort -u -- "$STATE_DIR/manifest.txt")
+		if [[ -n $listing ]]; then
+			mapfile -t PREVIOUS_FILES <<<"$listing"
+		fi
 		PREVIOUS_PREFIX=$(source_state_get prefix) || PREVIOUS_PREFIX=''
-	else
-		: >"$PREVIOUS_MANIFEST"
 	fi
 }
 
@@ -304,13 +323,13 @@ source_check_conflicts() {
 	if ((DRY_RUN)); then
 		return 0
 	fi
-	while IFS= read -r path; do
+	for path in "${STAGE_FILES[@]}"; do
 		[[ -e $INSTALL_ROOT$path || -L $INSTALL_ROOT$path ]] || continue
-		if grep -qxF -- "$path" "$PREVIOUS_MANIFEST"; then
+		if _in_list "$path" "${PREVIOUS_FILES[@]}"; then
 			continue
 		fi
 		conflicts+=("$path")
-	done <"$STAGE_MANIFEST"
+	done
 	if ((${#conflicts[@]} == 0)); then
 		return 0
 	fi
@@ -354,11 +373,14 @@ source_remove_paths() {
 # source_remove_stale : on upgrade, delete files of the previous build that
 # the new build no longer installs.
 source_remove_stale() {
+	local path
 	local -a stale=()
-	if ((DRY_RUN)) || [[ ! -s $PREVIOUS_MANIFEST || -z $PREVIOUS_PREFIX ]]; then
+	if ((DRY_RUN || ${#PREVIOUS_FILES[@]} == 0)) || [[ -z $PREVIOUS_PREFIX ]]; then
 		return 0
 	fi
-	mapfile -t stale < <(LC_ALL=C comm -23 "$PREVIOUS_MANIFEST" "$STAGE_MANIFEST")
+	for path in "${PREVIOUS_FILES[@]}"; do
+		_in_list "$path" "${STAGE_FILES[@]}" || stale+=("$path")
+	done
 	if ((${#stale[@]})); then
 		log_info "Removing ${#stale[@]} file(s) from the previous build"
 		source_remove_paths "$PREVIOUS_PREFIX" "${stale[@]}"
@@ -375,7 +397,7 @@ source_install_files() {
 	local -a extract=(tar -C "${INSTALL_ROOT:-/}" --no-same-owner --no-same-permissions --no-overwrite-dir
 		--keep-directory-symlink -xf -)
 	if ((DRY_RUN)); then
-		_print_dry_run "sed 's|^/||' manifest.txt | $(quote_cmd "${archive[@]}") | $(quote_cmd "${ROOT_CMD[@]}" "${extract[@]}")"
+		_print_dry_run "<checked file list> | $(quote_cmd "${archive[@]}") | $(quote_cmd "${ROOT_CMD[@]}" "${extract[@]}")"
 		return 0
 	fi
 	# Only the checked paths of the manifest are archived, never a directory
@@ -389,39 +411,50 @@ source_install_files() {
 	# --keep-directory-symlink keeps symlinked directories such as
 	# /usr/lib64 -> lib.
 	log_info "Installing files"
-	sed 's|^/||' -- "$STAGE_MANIFEST" | "${archive[@]}" | "${ROOT_CMD[@]}" "${extract[@]}"
+	printf '%s\n' "${STAGE_FILES[@]#/}" | "${archive[@]}" | "${ROOT_CMD[@]}" "${extract[@]}"
 
 	# The stage belongs to the user: a process of theirs could swap a checked
 	# file for a symlink before tar reads it. Check what was installed.
-	while IFS= read -r path; do
+	for path in "${STAGE_FILES[@]}"; do
 		[[ -f $INSTALL_ROOT$path && ! -L $INSTALL_ROOT$path ]] || wrong+=("$(printf '%q' "$path")")
-	done <"$STAGE_MANIFEST"
+	done
 	if ((${#wrong[@]})); then
 		die "these installed entries are not regular files, the stage was changed during the copy: ${wrong[*]}. Remove them with --uninstall."
 	fi
 }
 
-# source_write_state STATE MANIFEST : record the build. STATE is
-# "incomplete" while files are being changed, with a manifest that covers
-# both builds, so that an interrupted run can still be uninstalled or
-# rebuilt; then "complete" with the manifest of the new build.
-source_write_state() {
-	local state=$1 manifest=$2 info="$WORK_DIR/install-info"
-	if ((!DRY_RUN)); then
-		printf '%s\n' \
-			"state=$state" \
-			"version=$SRC_VERSION" \
-			"commit=$SRC_COMMIT" \
-			"build_system=$SRC_BUILD" \
-			"prefix=$INSTALL_PREFIX" \
-			"libdir=$INSTALL_LIBDIR" \
-			"source_url=$SOURCE_URL" \
-			"installed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-			"installer_version=$INSTALLER_VERSION" >"$info"
+# _root_write FILE : write standard input to FILE as root, mode 0644. The
+# content comes from this process, never from a file of the work directory.
+_root_write() {
+	local file=$1
+	if ((DRY_RUN)); then
+		cat >/dev/null
 	fi
+	run_root tee -- "$file" >/dev/null
+	run_root chmod 0644 -- "$file"
+}
+
+# source_write_state STATE FILE... : record the build. STATE is
+# "incomplete" while files are being changed, with the files of both
+# builds, so that an interrupted run can still be uninstalled or rebuilt;
+# then "complete" with the files of the new build.
+source_write_state() {
+	local state=$1
+	shift
 	run_root install -d -m 0755 "$STATE_DIR"
-	run_root install -m 0644 "$manifest" "$STATE_DIR/manifest.txt"
-	run_root install -m 0644 "$info" "$STATE_DIR/install-info"
+	if (($#)); then
+		printf '%s\n' "$@"
+	fi | _root_write "$STATE_DIR/manifest.txt"
+	printf '%s\n' \
+		"state=$state" \
+		"version=$SRC_VERSION" \
+		"commit=$SRC_COMMIT" \
+		"build_system=$SRC_BUILD" \
+		"prefix=$INSTALL_PREFIX" \
+		"libdir=$INSTALL_LIBDIR" \
+		"source_url=$SOURCE_URL" \
+		"installed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		"installer_version=$INSTALLER_VERSION" | _root_write "$STATE_DIR/install-info"
 }
 
 # source_is_complete : false when the last source build was interrupted.
@@ -433,7 +466,8 @@ source_is_complete() {
 
 # source_install : full source path, from version selection to manifest.
 source_install() {
-	local -a deps=()
+	local pending
+	local -a deps=() pending_files=()
 	source_select_version
 	if ! pm_panel_dev_available; then
 		if declare -F pm_not_found_hint >/dev/null; then
@@ -455,7 +489,7 @@ source_install() {
 
 	pm_install "${deps[@]}"
 	if ((!DRY_RUN)); then
-		require_commands git tar find comm pkg-config
+		require_commands git tar find pkg-config
 	fi
 	source_fetch
 	source_detect_paths
@@ -467,12 +501,13 @@ source_install() {
 		die "the previous build used the prefix $PREVIOUS_PREFIX, this one $INSTALL_PREFIX: run --uninstall first"
 	fi
 	if ((!DRY_RUN)); then
-		LC_ALL=C sort -u -- "$PREVIOUS_MANIFEST" "$STAGE_MANIFEST" >"$WORK_DIR/pending-manifest.txt"
+		pending=$(printf '%s\n' "${PREVIOUS_FILES[@]}" "${STAGE_FILES[@]}" | LC_ALL=C sort -u)
+		mapfile -t pending_files <<<"$pending"
 	fi
-	source_write_state incomplete "$WORK_DIR/pending-manifest.txt"
+	source_write_state incomplete "${pending_files[@]}"
 	source_remove_stale
 	source_install_files
-	source_write_state complete "$STAGE_MANIFEST"
+	source_write_state complete "${STAGE_FILES[@]}"
 	if ((!DRY_RUN)); then
 		log_info "Installed $PLUGIN_PACKAGE $SRC_VERSION (module in $INSTALL_LIBDIR/xfce4/panel/plugins)."
 		log_info "The build dependencies stay installed; remove them with your package manager if you no longer need them."

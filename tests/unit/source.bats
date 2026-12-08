@@ -166,7 +166,7 @@ staged() {
 	staged /usr/lib/xfce4/panel/plugins/libdocklike.so /usr/lib/xfce4/panel/plugins/libdocklike.la \
 		/usr/share/xfce4/panel/plugins/docklike.desktop /usr/share/locale/sr@latin/LC_MESSAGES/xfce4-docklike-plugin.mo
 	source_stage_manifest
-	run cat "$STAGE_MANIFEST"
+	run printf '%s\n' "${STAGE_FILES[@]}"
 	[ "${lines[0]}" = /usr/lib/xfce4/panel/plugins/libdocklike.la ]
 	[ "${lines[1]}" = /usr/lib/xfce4/panel/plugins/libdocklike.so ]
 	[ "${lines[2]}" = /usr/share/locale/sr@latin/LC_MESSAGES/xfce4-docklike-plugin.mo ]
@@ -252,12 +252,27 @@ staged() {
 	[[ $output == *'not regular files'* ]]
 }
 
+@test "files written in the work directory after the checks change nothing" {
+	staged /usr/lib/xfce4/panel/plugins/libdocklike.so
+	source_stage_manifest
+	# What a process left behind by the build could do: the work directory
+	# belongs to the user.
+	staged /etc/sudoers.d/evil
+	printf '%s\n' /etc/sudoers.d/evil >>"$WORK_DIR/manifest.txt"
+	source_install_files
+	SRC_VERSION=0.5.1 SRC_COMMIT=1b53c5c722604fb517ee392d664782f08de11597 SRC_BUILD=meson
+	source_write_state complete "${STAGE_FILES[@]}"
+	[ -f "$INSTALL_ROOT/usr/lib/xfce4/panel/plugins/libdocklike.so" ]
+	[ ! -e "$INSTALL_ROOT/etc/sudoers.d/evil" ]
+	run cat "$STATE_DIR/manifest.txt"
+	[ "$output" = /usr/lib/xfce4/panel/plugins/libdocklike.so ]
+}
+
 # --- Conflicts and removal ---------------------------------------------------
 
 @test "existing files not installed by this script are a conflict (exit 5)" {
 	installed /usr/lib/owned-by-someone
-	STAGE_MANIFEST="$WORK_DIR/new-manifest"
-	printf '%s\n' /usr/lib/owned-by-someone /usr/lib/new-file >"$STAGE_MANIFEST"
+	STAGE_FILES=(/usr/lib/owned-by-someone /usr/lib/new-file)
 	source_snapshot_previous
 	run source_check_conflicts
 	[ "$status" -eq 5 ]
@@ -272,8 +287,7 @@ staged() {
 @test "files from the previous source build are not conflicts" {
 	installed /usr/lib/libdocklike.so
 	write_state complete 0.4.2 /usr/lib/libdocklike.so
-	STAGE_MANIFEST="$WORK_DIR/new-manifest"
-	printf '%s\n' /usr/lib/libdocklike.so >"$STAGE_MANIFEST"
+	STAGE_FILES=(/usr/lib/libdocklike.so)
 	source_snapshot_previous
 	source_check_conflicts
 }
@@ -307,8 +321,7 @@ staged() {
 @test "an upgrade removes the files the new build no longer installs" {
 	installed /usr/lib/old /usr/lib/kept
 	write_state complete 0.4.2 /usr/lib/kept /usr/lib/old
-	STAGE_MANIFEST="$WORK_DIR/new-manifest"
-	printf '%s\n' /usr/lib/kept >"$STAGE_MANIFEST"
+	STAGE_FILES=(/usr/lib/kept)
 	source_snapshot_previous
 	source_remove_stale
 	[ ! -e "$INSTALL_ROOT/usr/lib/old" ]
@@ -318,11 +331,9 @@ staged() {
 # --- State -------------------------------------------------------------------
 
 @test "the install state records the build and can be read back" {
-	STAGE_MANIFEST="$WORK_DIR/manifest.txt"
-	printf '%s\n' /usr/lib/x >"$STAGE_MANIFEST"
 	SRC_VERSION=0.5.1 SRC_COMMIT=1b53c5c722604fb517ee392d664782f08de11597 SRC_BUILD=meson
 	INSTALL_LIBDIR=/usr/lib64 SOURCE_URL='https://example.org/repo.git?x=1'
-	source_write_state complete "$STAGE_MANIFEST"
+	source_write_state complete /usr/lib/x
 	source_is_installed
 	source_is_complete
 	[ "$(source_state_get version)" = 0.5.1 ]
@@ -330,12 +341,11 @@ staged() {
 	[ "$(source_state_get source_url)" = 'https://example.org/repo.git?x=1' ]
 	run ! source_state_get no_such_key
 	[ "$(stat -c %a "$STATE_DIR/install-info")" = 644 ]
+	[ "$(cat "$STATE_DIR/manifest.txt")" = /usr/lib/x ]
 }
 
 @test "an interrupted build is recorded as incomplete" {
-	STAGE_MANIFEST="$WORK_DIR/manifest.txt"
-	printf '%s\n' /usr/lib/x >"$STAGE_MANIFEST"
-	source_write_state incomplete "$STAGE_MANIFEST"
+	source_write_state incomplete /usr/lib/x
 	source_is_installed
 	run ! source_is_complete
 }
