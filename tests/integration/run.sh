@@ -37,7 +37,7 @@ fail() {
 prepare_container() {
 	# shellcheck source=/dev/null
 	. /etc/os-release
-	case " $ID $ID_LIKE " in
+	case " $ID ${ID_LIKE:-} " in
 	*" debian "* | *" ubuntu "*)
 		apt-get update
 		DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xfce4-panel
