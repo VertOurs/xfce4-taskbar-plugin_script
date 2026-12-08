@@ -1,54 +1,185 @@
-# xfce4-docklike-plugin Installer
+# xfce4-docklike-installer
 
-[![Lint](https://github.com/VertOurs/xfce4-taskbar-plugin_script/actions/workflows/lint.yml/badge.svg)](https://github.com/VertOurs/xfce4-taskbar-plugin_script/actions/workflows/lint.yml)
+[![CI](https://github.com/VertOurs/xfce4-taskbar-plugin_script/actions/workflows/ci.yml/badge.svg)](https://github.com/VertOurs/xfce4-taskbar-plugin_script/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-Bash installer script for [xfce4-docklike-plugin](https://gitlab.xfce.org/panel-plugins/xfce4-docklike-plugin) on Debian-based distributions.
+Installs the Xfce panel plugin
+[Docklike Taskbar](https://docs.xfce.org/panel-plugins/xfce4-docklike-plugin/start)
+(`xfce4-docklike-plugin`) the right way for the distribution it runs on:
 
-## Why this script exists
+1. **from your distribution's repositories** when they have it (most do in 2026);
+2. otherwise **from a known third-party source** (AUR, Mageia's MLO, the Xubuntu
+   PPA), only if you choose it after reading what it implies;
+3. otherwise **by building a pinned upstream release**, verified by commit id,
+   installed where the panel actually loads plugins, and removable cleanly.
 
-The xfce4-docklike-plugin project does not bundle the Debian build dependencies
-in its installation procedure. This script fills that gap: it installs the
-required development packages, fetches the latest source from upstream, and
-builds the plugin in one step.
+It never rebuilds a plugin your package manager can provide.
 
-## Why not install from the package manager?
+## Do you need this?
 
-xfce4-docklike-plugin is not available in the official Debian or Ubuntu
-repositories. Building from source is currently the only supported installation
-path on these distributions.
+Probably not if your distribution packages the plugin: install it with your
+package manager. The installer exists for the releases that do not, and to
+pick the right path on any of them without reading this table.
 
-## Prerequisites
+| Distribution | What the installer does | Tested |
+|---|---|---|
+| Debian 13 and later | Installs the Debian package | CI |
+| Debian 12 | Builds release 0.4.2 | CI |
+| Ubuntu 25.04 and later | Installs the Ubuntu package | CI |
+| Ubuntu 22.04, 24.04, Linux Mint 21, 22 | Offers the PPA `xubuntu-dev/extras`, or builds 0.4.2 (default) | CI (build); PPA not tested |
+| Arch Linux and derivatives | Installs the package from `[extra]`; offers the AUR (`-git`) only if `[extra]` lacks it | CI |
+| Fedora 43 and later | Installs the Fedora package | CI |
+| RHEL rebuilds (Alma, Rocky) | Points to EPEL, or builds from source | Unit tests only |
+| openSUSE Tumbleweed, Slowroll | Installs the openSUSE package | CI (Tumbleweed) |
+| openSUSE Leap 16.0 | Installs the openSUSE package | CI |
+| openSUSE Leap 15.6 | Installs the package from Backports if enabled, otherwise builds | Not tested |
+| Mageia 10 and later | Installs the Mageia package | CI |
+| Mageia 9 | Offers the community MLO repository, or builds 0.4.2 (default) | CI (build); MLO not tested |
+| Solus | Installs the Solus package | Unit tests only |
+| aerynOS | Stops with an explanation: aerynOS ships no Xfce | Unit tests only |
+| NixOS | Out of scope: use `xfce.xfce4-docklike-plugin` from nixpkgs | |
 
-- Debian-based distribution (Debian, Ubuntu, Linux Mint...)
-- Internet connection
-- `sudo` privileges
-- `apt` (pre-installed on all Debian-based systems)
+"CI" means a job of [the CI matrix](.github/workflows/ci.yml) installs the
+plugin as root in a fresh container, checks that the panel can load it, runs
+the installer again (it must do nothing), uninstalls and checks that nothing
+is left. "Unit tests only" means the logic is tested with recorded or
+documented package-manager output, never on a real system.
 
-`nala` is used in place of `apt` if it is already installed on your system.
-
-## Installation
+## Quick start
 
 ```bash
 git clone https://github.com/VertOurs/xfce4-taskbar-plugin_script.git
 cd xfce4-taskbar-plugin_script
-chmod +x script.sh
-./script.sh
+./install.sh --dry-run   # show the plan, change nothing
+./install.sh             # do it; asks before anything that matters
 ```
 
-## Notes
+Then restart the panel (`xfce4-panel --restart`) and add "Docklike Taskbar"
+from *Panel > Add New Items*.
 
-**git as a build dependency.** The script installs `git` if it is not already
-present. If you do not need it after installation, remove it manually:
+Run it as your regular user: it asks for `sudo` (or `doas`) once, up front.
+Requirements: Bash 4.4 or later, and the usual base tools (`awk`, `sed`,
+`grep`, `sort`, `mktemp`). The source build installs its own dependencies.
+
+## Usage
+
+```
+./install.sh [OPTIONS]
+```
+
+| Option | Effect |
+|---|---|
+| `-m`, `--method METHOD` | `auto` (default), `repo`, `third-party` or `source` |
+| `--plugin-version V` | release to build with the source method: `0.5.1` or `0.4.2` (default: chosen from your libraries) |
+| `--source-url URL` | git URL to fetch the release from (default: upstream GitLab); the pinned commit is verified whatever the URL |
+| `--uninstall` | remove the plugin, whichever way this script installed it, and files left by version 1.x |
+| `-n`, `--dry-run` | print every command that would change the system, run none of them |
+| `-y`, `--yes` | ask nothing, take the default answers (never a third-party source) |
+| `--no-refresh` | do not refresh the package metadata first |
+| `--force` | rebuild an existing source build; overwrite conflicting files |
+| `--keep-work-dir` | keep the temporary build directory |
+| `-v`, `--verbose` | print each command before running it |
+| `-h`, `--help`, `-V`, `--version` | help, version |
+
+`--opt=value` works as well as `--opt value`.
+
+### Exit status
+
+| Code | Meaning |
+|---|---|
+| 0 | success, or nothing to do |
+| 1 | error (a command failed, integrity check failed...) |
+| 2 | invalid command line |
+| 3 | unsupported system, or nothing installable with the chosen method |
+| 4 | aborted (by the user, or a question could not be asked without a terminal) |
+| 5 | conflicting files: refused to overwrite files it did not install |
+
+### Environment
+
+| Variable | Effect |
+|---|---|
+| `DOCKLIKE_SOURCE_URL` | same as `--source-url` |
+| `DOCKLIKE_STATE_DIR` | where the source-build manifest is kept (default `/var/lib/xfce4-docklike-installer`) |
+| `NO_COLOR` | disable colours |
+
+## What a source build does
+
+When no package is available (or with `--method source`):
+
+1. Chooses the release: **0.5.1** (meson) when `libxfce4windowing` 4.19.4 or
+   later is available, otherwise **0.4.2** (autotools, libwnck), the last
+   release that builds on Debian 12, Ubuntu 22.04/24.04 and Mageia 9.
+2. Installs the build dependencies with your package manager, after showing
+   them and asking.
+3. Fetches the release tag and **checks that it is the expected commit**;
+   anything else stops the installation before a single file is built.
+4. Builds as your user, then installs into a staging directory.
+5. Refuses to overwrite files it did not install (exit 5, or `--force`).
+6. Copies the files as root into the prefix and libdir of the installed
+   `libxfce4panel-2.0` (for example `/usr/lib/x86_64-linux-gnu` on Debian),
+   which is where the panel loads plugins from.
+7. Records every installed file in `/var/lib/xfce4-docklike-installer/manifest.txt`.
+
+Running it again does nothing; `--force` or another `--plugin-version`
+rebuilds and removes the files the new build no longer installs. If your
+distribution starts packaging the plugin later, the next run offers to
+replace the source build by the package.
+
+The build dependencies stay installed: the installer cannot tell which of
+them you had before. It prints how to remove them.
+
+## Trust model, in short
+
+- Distribution repositories are trusted as your system already trusts them.
+- A third-party source (AUR, MLO, PPA) is a new trust root with root-level
+  power over your system. It is described before the question, never chosen
+  by `--yes`, and removed again if it turns out not to provide the plugin.
+  For the AUR, the PKGBUILD is shown before it is built.
+- Source builds run upstream code pinned by commit id, as your user; only
+  the final copy runs as root.
+
+Details and limits: [SECURITY.md](SECURITY.md) and [docs/DESIGN.md](docs/DESIGN.md).
+
+## Uninstall
 
 ```bash
-sudo apt remove git
+./install.sh --uninstall
 ```
 
-**Temporary files.** The plugin source is cloned to `/tmp/xfce4-docklike-plugin`.
-This directory is cleaned automatically on rerun and cleared on system reboot.
-No manual cleanup is required.
+It removes the package if one is installed, or exactly the files listed in
+the manifest of a source build (never a file a package owns), and offers to
+remove the files left by version 1.x of this project, which installed the
+plugin where the panel could not load it.
+
+## Troubleshooting
+
+- **The plugin is not in *Add New Items*.** Restart the panel:
+  `xfce4-panel --restart`.
+- **"pacman's package databases are not synchronised".** Run
+  `sudo pacman -Syu` first. The installer never runs `pacman -Sy` alone:
+  that would leave the system partially upgraded.
+- **Exit status 5.** Files from another installation are in the way. Run
+  `./install.sh --uninstall`, or `--force` if you know what they are.
+- **"cannot ask ... without a terminal".** Run it from a terminal, or pass
+  `--yes` (and `--method` if you want something else than the default).
+- **On RHEL, Alma or Rocky.** Xfce comes from EPEL: `sudo dnf install epel-release`.
+
+## Development
+
+```bash
+make lint               # ShellCheck and shfmt
+make test               # bats unit tests (no root, no network)
+make test-integration IMAGE=fedora:45 EXPECT=repo   # real install in a container
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/DESIGN.md](docs/DESIGN.md).
+The audit of version 1.0.0 is in [docs/AUDIT-INITIAL.md](docs/AUDIT-INITIAL.md),
+and an outside review of this version in [REVIEW.md](REVIEW.md) (both in French).
+
+`script.sh`, the 1.x entry point, still works: it warns and runs `install.sh`.
+It will be removed in 3.0.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE)
+[GPL-3.0-or-later](LICENSE). The plugin itself is developed by the Xfce
+project and is not part of this repository.
