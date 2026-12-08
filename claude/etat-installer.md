@@ -23,7 +23,7 @@ actuel) ; c'est écrit dans le README et dans `REVIEW.md`.
   - ordre de décision : dépôts officiels, puis source tierce au choix
     (AUR, MLO, PPA), puis compilation d'une version épinglée (commit vérifié) ;
   - `script.sh` conservé comme simple redirection dépréciée.
-- Durcissement après deux relectures indépendantes (agents sans contexte) :
+- Durcissement après deux relectures par des agents sans contexte :
   - compilation : seuls les fichiers du greffon sont installés, en fichiers
     ordinaires, sans bit setuid ni écriture pour les autres ; listes
     vérifiées gardées en mémoire ; préfixe limité à `/usr` et `/usr/local` ;

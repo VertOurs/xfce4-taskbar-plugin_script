@@ -15,12 +15,13 @@ infrastructure du dépôt.
 > relectures ont été confiées à des agents sans contexte (ils n'avaient que
 > le dépôt), la seconde juste avant la version 2.0.0, et chacun de leurs
 > constats a été vérifié avant d'être repris ici. Cela ne remplace pas la
-> relecture d'un humain extérieur.
+> relecture d'un humain extérieur. Une dernière relecture, sans contexte
+> elle aussi, a porté sur la documentation seule.
 
 ## Méthode
 
 - Lecture du code (environ 2 400 lignes de Bash), des tests (environ 1 550
-  lignes de tests unitaires, 210 pour le harnais d'intégration) et de la CI.
+  lignes de tests unitaires, 225 pour le harnais d'intégration) et de la CI.
 - `make check` : ShellCheck et shfmt propres, **140 tests bats** qui passent.
 - CI GitHub Actions : 16 jobs d'intégration sur 10 images (Debian 12 et 13,
   Ubuntu 22.04, 24.04 et 26.04, Arch, Fedora 45, openSUSE Tumbleweed et
@@ -28,7 +29,7 @@ infrastructure du dépôt.
 - Scénarios réels en conteneur : compilation 0.4.2 en utilisateur avec
   `sudo` (Ubuntu 24.04) ; compilation 0.4.2 puis mise à niveau en 0.5.1,
   interruption forcée puis désinstallation, passage au paquet de la
-  distribution (Ubuntu 26.04, par le premier relecteur indépendant).
+  distribution (Ubuntu 26.04, par le premier relecteur sans contexte).
 - Expériences ciblées : comportement de `tar` lancé en root (bits setuid,
   modes), résolution des noms « provides » par `pacman -Q`, code de sortie
   de `apt-get update` avec et sans `--error-on=any` (APT 2.4 et 2.6),
@@ -58,10 +59,10 @@ distributions du README.
 
 ## Verdict en bref
 
-Le projet est nettement au-dessus de la moyenne des scripts d'installation
-pour distributions : logique de décision claire, commit amont vérifié avant
-toute compilation, état d'installation résistant aux interruptions, mode
-`--dry-run` honnête, CI multi-distributions qui installe vraiment.
+Ce qui tient : logique de décision claire, commit amont vérifié avant toute
+compilation, état d'installation résistant aux interruptions, mode
+`--dry-run` qui affiche chaque commande, CI multi-distributions qui
+installe vraiment.
 
 Les deux relectures ont trouvé le même défaut de fond : la promesse
 centrale (« seule la copie finale tourne en root, et seulement des
@@ -122,7 +123,7 @@ aucune source tierce choisie par `--yes`, AUR refusé en root, jamais de
 | Q9 | faible | pacman : si les bases de synchronisation sont plus récentes que le système, installer les dépendances de compilation revient à une mise à jour partielle, ce que le README dit éviter. | **ouvert**, documenté ; correctif possible : refuser quand `pacman -Qu` liste des mises à jour |
 | Q10 | faible | `--force` a plusieurs sens (recompiler, écraser des fichiers en conflit y compris appartenant à un paquet, ignorer les restes 1.x, essayer 0.5.1 sans libxfce4windowing). | **ouvert**, documenté ; correctif possible : séparer les options, ne jamais écraser un fichier appartenant à un paquet |
 | Q11 | faible | L'URL source enregistrée n'est pas réutilisée lors d'une reprise ; une URL relative est résolue dans le dossier de travail. | **ouvert** |
-| Q12 | détail | Une exécution sans effet demande quand même `sudo` et rafraîchit les métadonnées ; fichiers d'état écrits sans renommage atomique ; le harnais d'intégration source `/etc/os-release` (sans risque dans un conteneur, mais contraire à la règle du projet). | **ouvert** |
+| Q12 | détail | Une exécution sans effet demande quand même `sudo` et rafraîchit les métadonnées ; fichiers d'état écrits sans renommage atomique ; le harnais d'intégration sourçait `/etc/os-release` (sans risque dans un conteneur, mais contraire à la règle du projet). | **corrigé** `0ebb223` pour le harnais ; **ouvert** pour le reste |
 | Q13 | faible | Backends Solus et aerynOS jamais exécutés sur un vrai système : analyseurs testés sur des sorties reconstituées d'après la documentation et le code source de moss. | **accepté**, indiqué dans le tableau du README |
 | Q14 | faible | Un rafraîchissement en échec (une seule source APT cassée suffit, par exemple un vieux PPA) arrêtait l'installateur avec un message générique (« a command failed with exit status 100 »), sans piste. | **corrigé** `78358da` : message qui propose de réparer la source ou `--no-refresh`, entrée dans le dépannage du README |
 | Q15 | faible | Après une installation depuis l'AUR, le message disait que le paquet « suit les mises à jour du système », ce qui est faux pour un paquet AUR. | **corrigé** `78358da` |
@@ -134,7 +135,8 @@ Bons points : Bash propre et cohérent (pas de `local x=$(...)`, `inherit_errexi
 sorties capturées avant `grep -q` pour éviter SIGPIPE, `LC_ALL=C`), interface
 de backend documentée et vérifiée par un test, codes de sortie documentés,
 chaque commande qui modifie le système passe par `run_cmd`/`run_root` (un
-test vérifie qu'un `--dry-run` ne change rien sur le disque), messages
+test vérifie qu'un `--dry-run` ne lance aucune commande qui modifie le
+système et ne crée rien dans le dossier temporaire), messages
 d'erreur qui disent quoi faire. Les correctifs issus des relectures ajoutent
 des tests qui échouent sur l'ancien code (vérifié pour `e6c72fc`, `b336381`,
 `bd8318b`, `fe803c9`, `e65d897`, `78358da` et `324bb9b`), et chaque commit
@@ -153,7 +155,7 @@ passe `make check` seul.
 | I7 | info | Dossier `claude/` (notes de travail en français) dans un dépôt public ; documentation mêlant français (audit, revue) et anglais (le reste). | **accepté** : décision du mainteneur, qui garde ces notes de suivi ; les limites utiles aux utilisateurs sont reprises en anglais dans SECURITY.md |
 | I8 | info | Historique majoritairement produit par un assistant (commits signés « Claude », avec mention de co-auteur). C'est transparent, et DESIGN.md documente le pourquoi de chaque choix. | **accepté** |
 | I9 | info | Mageia 9, en fin de vie depuis le 30 septembre 2026, est sorti de la CI : ses miroirs ne répondent plus. Le chemin MLO n'a donc jamais été exécuté pour de vrai, seulement en `--dry-run` avant le retrait des miroirs. | **accepté**, documenté dans le README |
-| I10 | moyenne | La documentation promettait plus que les tests : CI qui « vérifie que le panneau peut charger le greffon » (elle vérifie l'emplacement et les bibliothèques), tableau des distributions présenté comme « exactement ce qui est couvert » (Mint 21 sans test, RHEL sans EPEL qui s'arrête au lieu de compiler, Leap 15.6 en fin de vie non signalée), arrêt sur dépôt illisible annoncé pour tous les gestionnaires, revue présentée comme « externe ». | **corrigé** `f21a317` |
+| I10 | moyenne | La documentation promettait plus que les tests : CI qui « vérifie que le panneau peut charger le greffon » (elle vérifie l'emplacement et les bibliothèques), tableau des distributions présenté comme « exactement ce qui est couvert » (Mint 21 sans test, RHEL sans EPEL qui s'arrête au lieu de compiler, Leap 15.6 en fin de vie non signalée), arrêt sur dépôt illisible annoncé pour tous les gestionnaires, revue présentée comme « externe ». | **corrigé** `f21a317`, `0ebb223` |
 | I11 | détail | L'exécution hebdomadaire et un `push` sur `main` partageaient le même groupe de concurrence : l'un annulait l'autre. En-têtes SPDX absents du `Makefile` et des fichiers de `.github/`. | **corrigé** `eb34aff` |
 
 Bons points : jeton en lecture seule (`contents: read`),
@@ -182,8 +184,9 @@ local et en CI, SECURITY.md avec un vrai modèle de confiance et ses limites.
 La version 2.0.0 est publiée et le projet passe en maintenance avec les
 points **ouverts** ci-dessus. Aucun n'est un défaut connu sur les
 distributions couvertes par la CI : ce sont des renforcements (S12, S15,
-Q9, Q10), des cas rares (Q8, Q11, Q12, Q18) ou de la couverture de tests
-(Q6, Q7, I3). Les limites qui touchent les utilisateurs sont écrites en
+Q9, Q10), des garanties plus faibles sur des systèmes jamais testés ou des
+cas non vérifiés (S16, S17), des cas rares (Q8, Q11, Q12, Q18) ou de la
+couverture de tests (Q6, Q7, I3). Les limites qui touchent les utilisateurs sont écrites en
 anglais dans SECURITY.md.
 
 Si le projet repart, l'ordre conseillé :
@@ -202,7 +205,7 @@ les sujets (I6).
 
 ## Verdict
 
-**En l'état, je l'utiliserais sur les distributions couvertes par la CI**
-(Debian, Ubuntu, Arch, Fedora, openSUSE, Mageia 10), en commençant par
-`--dry-run`. Je traiterais les chemins Solus, aerynOS, MLO et PPA comme non
-testés.
+**Utilisable sur les distributions couvertes par la CI** (Debian, Ubuntu,
+Arch, Fedora, openSUSE, Mageia 10), en commençant par `--dry-run`. Les
+chemins Solus, aerynOS, MLO et PPA sont à traiter comme non testés, et rien
+n'a été essayé sur un vrai bureau.
