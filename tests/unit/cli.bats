@@ -7,9 +7,13 @@
 setup() {
 	load test_helper
 	INSTALLER="$REPO_ROOT/install.sh"
-	# Never prompt, never become root for real.
-	export PROMPT_IN=/nonexistent/tty
+	# Never become root for real (dry runs never prompt).
 	stub_command sudo 'echo "sudo must not run in these tests" >&2; exit 99'
+}
+
+# fixture_os FIXTURE : make install.sh read an os-release fixture.
+fixture_os() {
+	export DOCKLIKE_OS_RELEASE_FILE="$FIXTURES/os-release/$1"
 }
 
 # fake_apt : apt-cache policy PKG prints $APT_POLICIES/PKG if it exists;
@@ -32,7 +36,7 @@ apt_candidate() {
 	[ "$status" -eq 0 ]
 	[[ ${lines[0]} == 'Usage: install.sh [OPTIONS]' ]]
 	[[ $output == *'--method METHOD'* ]]
-	[[ $output == *'(0.5.1 0.4.2; default: chosen from your libraries)'* ]]
+	[[ $output == *'release to build (0.5.1 0.4.2; default: chosen'* ]]
 }
 
 @test "--version prints the installer version" {
@@ -76,21 +80,21 @@ apt_candidate() {
 }
 
 @test "an unsupported distribution exits with 3" {
-	export OS_RELEASE_FILE="$FIXTURES/os-release/alpine"
+	fixture_os alpine
 	run bash "$INSTALLER" --dry-run
 	[ "$status" -eq 3 ]
 	[[ $output == *'(ID=alpine) is not supported'* ]]
 }
 
 @test "NixOS is out of scope (exit 3)" {
-	export OS_RELEASE_FILE="$FIXTURES/os-release/nixos"
+	fixture_os nixos
 	run bash "$INSTALLER" --dry-run
 	[ "$status" -eq 3 ]
 	[[ $output == *'out of scope'* ]]
 }
 
 @test "Ubuntu 26.04 dry run: the package comes from the archive" {
-	export OS_RELEASE_FILE="$FIXTURES/os-release/ubuntu-26.04"
+	fixture_os ubuntu-26.04
 	fake_apt
 	apt_candidate xfce4-docklike-plugin 0.5.1-2
 	run bash "$INSTALLER" --dry-run
@@ -101,7 +105,7 @@ apt_candidate() {
 }
 
 @test "Ubuntu 24.04 dry run: the PPA is described, the default is a 0.4.2 source build" {
-	export OS_RELEASE_FILE="$FIXTURES/os-release/ubuntu-24.04"
+	fixture_os ubuntu-24.04
 	fake_apt
 	apt_candidate libxfce4windowing-0-dev 4.19.3-1build1
 	apt_candidate libxfce4panel-2.0-dev 4.18.4-1build2
@@ -116,14 +120,14 @@ apt_candidate() {
 }
 
 @test "Ubuntu 26.04 dry run: --method third-party has nothing to offer (exit 3)" {
-	export OS_RELEASE_FILE="$FIXTURES/os-release/ubuntu-26.04"
+	fixture_os ubuntu-26.04
 	fake_apt
 	run bash "$INSTALLER" --dry-run --method third-party
 	[ "$status" -eq 3 ]
 }
 
 @test "Mageia 9 dry run: MLO is described, the default is a source build" {
-	export OS_RELEASE_FILE="$FIXTURES/os-release/mageia-9"
+	fixture_os mageia-9
 	export FIXTURES
 	stub_command uname '[[ ${1:-} == -m ]] && echo x86_64 || exec /usr/bin/env -i uname "$@"'
 	stub_command rpm 'exit 1'
@@ -143,10 +147,45 @@ apt_candidate() {
 }
 
 @test "uninstall dry run with nothing installed" {
-	export OS_RELEASE_FILE="$FIXTURES/os-release/ubuntu-26.04"
-	export DOCKLIKE_STATE_DIR="$BATS_TEST_TMPDIR/state"
+	fixture_os ubuntu-26.04
 	fake_apt
 	run bash "$INSTALLER" --dry-run --uninstall
 	[ "$status" -eq 0 ]
 	[[ $output == *'Nothing to remove'* ]]
+}
+
+@test "a dry run changes nothing, not even a directory named like its placeholder" {
+	fixture_os ubuntu-24.04
+	fake_apt
+	apt_candidate libxfce4panel-2.0-dev 4.18.4-1build2
+	export TMPDIR="$BATS_TEST_TMPDIR/tmp"
+	mkdir -p -- "$TMPDIR/xfce4-docklike-installer.XXXXXXXX/data"
+	local before after
+	before=$(find "$TMPDIR" -printf '%p %m %s\n' | sort)
+	run bash "$INSTALLER" --dry-run
+	[ "$status" -eq 0 ]
+	after=$(find "$TMPDIR" -printf '%p %m %s\n' | sort)
+	[ "$before" = "$after" ]
+}
+
+@test "--plugin-version implies a source build" {
+	fixture_os ubuntu-26.04
+	fake_apt
+	apt_candidate xfce4-docklike-plugin 0.5.1-2
+	apt_candidate libxfce4windowing-0-dev 4.20.1-1
+	apt_candidate libxfce4panel-2.0-dev 4.20.1-1
+	run bash "$INSTALLER" --dry-run --plugin-version 0.5.1
+	[ "$status" -eq 0 ]
+	[[ $output == *'Plan: build release 0.5.1 (meson)'* ]]
+	[[ $output != *'apt-get install xfce4-docklike-plugin'* ]]
+}
+
+@test "a failing command makes the installer exit with 1, whatever its own status" {
+	fixture_os ubuntu-26.04
+	fake_apt
+	stub_command sudo 'exec "$@"'
+	stub_command apt-get 'exit 2'
+	run bash "$INSTALLER" --yes
+	[ "$status" -eq 1 ]
+	[[ $output == *'command failed (exit status 2)'* ]]
 }

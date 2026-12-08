@@ -129,6 +129,35 @@ setup() {
 	[ "$result" = 1 ]
 }
 
+@test "choose reads numbers with leading zeros as decimal" {
+	local result
+	prompt_answers 08 02
+	choose result 1 "Pick one" first second third
+	[ "$result" = 2 ]
+	run ! grep -q 'value too great' "$PROMPT_OUT"
+}
+
+@test "the work directory is only deleted when this process created it" {
+	WORK_DIR="$BATS_TEST_TMPDIR/not-mine"
+	mkdir -p -- "$WORK_DIR"
+	cleanup_work_dir
+	[ -d "$BATS_TEST_TMPDIR/not-mine" ]
+
+	WORK_DIR='' TMPDIR=$BATS_TEST_TMPDIR
+	make_work_dir
+	local created=$WORK_DIR
+	[ -d "$created" ]
+	cleanup_work_dir
+	[ ! -e "$created" ]
+}
+
+@test "runtime options are not taken from the environment" {
+	run env DRY_RUN=1 ASSUME_YES=1 PROMPT_IN=/etc/hostname bash -c '
+		source "$1/lib/common.sh"
+		echo "$DRY_RUN $ASSUME_YES $PROMPT_IN"' _ "$REPO_ROOT"
+	[ "$output" = '0 0 /dev/tty' ]
+}
+
 @test "choose aborts on q (exit 4)" {
 	local result
 	prompt_answers q

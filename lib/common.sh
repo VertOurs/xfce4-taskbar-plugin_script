@@ -11,23 +11,26 @@
 # shellcheck disable=SC2034 # used by the other modules
 readonly EXIT_OK=0 EXIT_ERROR=1 EXIT_USAGE=2 EXIT_UNSUPPORTED=3 EXIT_ABORTED=4 EXIT_CONFLICT=5
 
-# Runtime options. install.sh sets them from the command line.
-DRY_RUN=${DRY_RUN:-0}
-ASSUME_YES=${ASSUME_YES:-0}
-VERBOSE=${VERBOSE:-0}
-KEEP_WORK_DIR=${KEEP_WORK_DIR:-0}
+# Runtime options, set from the command line only: a tool that runs
+# commands as root must not take its behaviour from inherited variables.
+DRY_RUN=0
+ASSUME_YES=0
+VERBOSE=0
+KEEP_WORK_DIR=0
 
 # Where interactive questions are read from and written to. Tests point
-# these at regular files.
-PROMPT_IN=${PROMPT_IN:-/dev/tty}
-PROMPT_OUT=${PROMPT_OUT:-/dev/tty}
+# these at regular files after sourcing this file.
+PROMPT_IN=/dev/tty
+PROMPT_OUT=/dev/tty
 
 # Command prefix used to run something as root: empty when already root,
 # otherwise (sudo) or (doas). Filled by setup_privileges.
 ROOT_CMD=()
 
 # Temporary directory for this run, created on demand by make_work_dir.
+# WORK_DIR_CREATED says that this process created it, and so may delete it.
 WORK_DIR=''
+WORK_DIR_CREATED=0
 
 # ---------------------------------------------------------------------------
 # Logging. Human-oriented output goes to stderr so that stdout stays usable
@@ -141,6 +144,10 @@ setup_privileges() {
 		ROOT_CMD=(sudo)
 	elif command -v doas >/dev/null 2>&1; then
 		ROOT_CMD=(doas)
+	elif ((DRY_RUN)); then
+		log_warn "neither sudo nor doas was found: the real run will have to be started as root."
+		ROOT_CMD=()
+		return 0
 	else
 		die "$EXIT_UNSUPPORTED" "root privileges are required: install sudo or doas, or run this script as root"
 	fi
@@ -160,17 +167,21 @@ make_work_dir() {
 		return 0
 	fi
 	if ((DRY_RUN)); then
-		# Nothing is written in dry-run mode: show a placeholder.
+		# Nothing is written in dry-run mode: show a placeholder, which
+		# cleanup_work_dir will not touch (WORK_DIR_CREATED stays 0).
 		WORK_DIR="${TMPDIR:-/tmp}/xfce4-docklike-installer.XXXXXXXX"
 		return 0
 	fi
 	# mktemp -d creates a fresh 0700 directory: no predictable path in /tmp.
 	WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/xfce4-docklike-installer.XXXXXXXX")
+	WORK_DIR_CREATED=1
 	log_debug "work directory: $WORK_DIR"
 }
 
+# cleanup_work_dir : delete the work directory, only if this process
+# created it.
 cleanup_work_dir() {
-	if [[ -z $WORK_DIR || ! -d $WORK_DIR ]]; then
+	if ((!WORK_DIR_CREATED)) || [[ ! -d $WORK_DIR ]]; then
 		return 0
 	fi
 	if ((KEEP_WORK_DIR)); then
@@ -239,9 +250,10 @@ choose() {
 		if [[ $reply == [qQ] ]]; then
 			die "$EXIT_ABORTED" "aborted by user"
 		fi
-		if [[ $reply =~ ^[0-9]+$ ]] && ((reply >= 1 && reply <= ${#options[@]})); then
+		# 10#: "08" is eight, not an invalid octal number.
+		if [[ $reply =~ ^[0-9]{1,3}$ ]] && ((10#$reply >= 1 && 10#$reply <= ${#options[@]})); then
 			exec {in_fd}<&-
-			_choice=$reply
+			_choice=$((10#$reply))
 			return 0
 		fi
 		printf 'Please answer a number between 1 and %d, or q.\n' "${#options[@]}" >>"$PROMPT_OUT"

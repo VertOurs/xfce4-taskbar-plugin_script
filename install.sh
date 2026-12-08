@@ -49,10 +49,11 @@ and verified upstream release.
 
 Options:
   -m, --method METHOD     auto (default), repo, third-party or source
-      --plugin-version V  release to build with the source method
-                          ($(source_supported_versions); default: chosen from your libraries)
+      --plugin-version V  release to build ($(source_supported_versions); default: chosen
+                          from your libraries); implies --method source
       --source-url URL    git URL to fetch the release from (default: upstream
-                          GitLab); the pinned commit is verified in all cases
+                          GitLab); the pinned commit is verified in all cases;
+                          implies --method source
       --uninstall         remove the plugin (package or source build)
   -n, --dry-run           show what would be done, change nothing
   -y, --yes               do not ask questions: take the default answers
@@ -80,7 +81,7 @@ _need_value() {
 }
 
 parse_args() {
-	local opt value
+	local opt value source_url_given=0
 	while (($#)); do
 		opt=$1
 		value=''
@@ -107,6 +108,8 @@ parse_args() {
 		--source-url)
 			_need_value "$opt" "${2:-}"
 			SOURCE_URL=$2
+			source_url_check "$SOURCE_URL"
+			source_url_given=1
 			shift 2
 			;;
 		--uninstall)
@@ -157,8 +160,12 @@ parse_args() {
 	if (($#)); then
 		die "$EXIT_USAGE" "unexpected argument '$1' (see --help)"
 	fi
-	if [[ -n $PLUGIN_VERSION && $METHOD != source && $METHOD != auto ]]; then
-		die "$EXIT_USAGE" "--plugin-version only applies to source builds"
+	if [[ -n $PLUGIN_VERSION || $source_url_given == 1 ]]; then
+		case $METHOD in
+		source) ;;
+		auto) METHOD=source ;;
+		*) die "$EXIT_USAGE" "--plugin-version and --source-url only apply to source builds" ;;
+		esac
 	fi
 }
 
@@ -178,10 +185,14 @@ load_backend() {
 	log_info "System: $OS_PRETTY_NAME (package manager: $PM_LABEL)"
 }
 
+# on_error : a command failed under 'set -e'. Exit with EXIT_ERROR rather
+# than the command's own status, which could collide with the documented
+# exit codes (make exits 2, which would read as a usage error).
 on_error() {
 	local status=$1
-	log_error "aborted (exit status $status)."
+	log_error "aborted (a command failed with exit status $status)."
 	log_debug "failed command: $2 (${3:-?}:${4:-?})"
+	exit "$EXIT_ERROR"
 }
 
 main() {

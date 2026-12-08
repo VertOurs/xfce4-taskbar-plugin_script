@@ -10,11 +10,14 @@ OS_VERSION_CODENAME=''
 OS_UBUNTU_CODENAME=''
 OS_PRETTY_NAME=''
 
-# os_release_path : print the os-release file to read. OS_RELEASE_FILE
-# overrides the standard locations (used by the tests).
+# Read this file instead of the standard locations. Only meant for tests;
+# it is data that is parsed, so it changes the detection and nothing else.
+OS_RELEASE_FILE=${DOCKLIKE_OS_RELEASE_FILE:-}
+
+# os_release_path : print the os-release file to read.
 os_release_path() {
 	local candidate
-	for candidate in "${OS_RELEASE_FILE:-}" /etc/os-release /usr/lib/os-release; do
+	for candidate in "$OS_RELEASE_FILE" /etc/os-release /usr/lib/os-release; do
 		if [[ -n $candidate && -r $candidate ]]; then
 			printf '%s\n' "$candidate"
 			return 0
