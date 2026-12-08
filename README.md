@@ -26,9 +26,9 @@ pick the right path on any of them without reading this table.
 | Debian 13 and later | Installs the Debian package | CI |
 | Debian 12 | Builds release 0.4.2 | CI |
 | Ubuntu 25.04 and later | Installs the Ubuntu package | CI |
-| Ubuntu 22.04, 24.04, Linux Mint 21, 22 | Offers the PPA `xubuntu-dev/extras`, or builds 0.4.2 (default) | CI (build); PPA not tested |
-| Arch Linux and derivatives | Installs the package from `[extra]`; offers the AUR (`-git`) only if `[extra]` lacks it | CI |
-| Fedora 43 and later | Installs the Fedora package | CI |
+| Ubuntu 22.04, 24.04, Linux Mint 21, 22 | Offers the PPA `xubuntu-dev/extras`, or builds 0.4.2 (default) | CI (build, as root and as a user); PPA not tested; Mint not tested |
+| Arch Linux and derivatives | Installs the package from `[extra]`; offers the AUR (`-git`) only if `[extra]` lacks it | CI (package, build, and AUR forced with `--method third-party`) |
+| Fedora 43 and later | Installs the Fedora package | CI (package; build as root and as a user) |
 | RHEL rebuilds (Alma, Rocky) | Points to EPEL, or builds from source | Unit tests only |
 | openSUSE Tumbleweed, Slowroll | Installs the openSUSE package | CI (Tumbleweed) |
 | openSUSE Leap 16.0 | Installs the openSUSE package | CI |
@@ -40,11 +40,12 @@ pick the right path on any of them without reading this table.
 | NixOS | Out of scope: use `xfce.xfce4-docklike-plugin` from nixpkgs | |
 
 "CI" means a job of [the CI matrix](.github/workflows/ci.yml) installs the
-plugin as root in a fresh container, checks that the panel can load it, runs
-the installer again (it must do nothing), uninstalls and checks that nothing
-is left. "Dry run only" means the decision path was run against the real
-package manager, without installing. "Unit tests only" means the logic is tested with recorded or
-documented package-manager output, never on a real system.
+plugin in a fresh container (as root, or as a regular user with `sudo` where
+it says "as a user"), checks that the panel can load it, runs the installer
+again (it must do nothing), uninstalls and checks that nothing is left.
+"Dry run only" means the decision path was run against the real package
+manager, without installing. "Unit tests only" means the logic is tested
+with recorded or documented package-manager output, never on a real system.
 
 ## Quick start
 
@@ -58,7 +59,9 @@ cd xfce4-taskbar-plugin_script
 Then restart the panel (`xfce4-panel --restart`) and add "Docklike Taskbar"
 from *Panel > Add New Items*.
 
-Run it as your regular user: it asks for `sudo` (or `doas`) once, up front.
+Run it as your regular user: it asks for `sudo` (or `doas`) up front, before
+changing anything, and builds as you. `sudo` may ask again if a long build
+outlives its cached credentials.
 Requirements: Bash 4.4 or later, and the usual base tools (`awk`, `sed`,
 `grep`, `sort`, `mktemp`). The source build installs its own dependencies.
 
@@ -71,9 +74,9 @@ Requirements: Bash 4.4 or later, and the usual base tools (`awk`, `sed`,
 | Option | Effect |
 |---|---|
 | `-m`, `--method METHOD` | `auto` (default), `repo`, `third-party` or `source` |
-| `--plugin-version V` | release to build with the source method: `0.5.1` or `0.4.2` (default: chosen from your libraries) |
-| `--source-url URL` | git URL to fetch the release from (default: upstream GitLab); the pinned commit is verified whatever the URL |
-| `--uninstall` | remove the plugin, whichever way this script installed it, and files left by version 1.x |
+| `--plugin-version V` | release to build: `0.5.1` or `0.4.2` (default: chosen from your libraries); implies `--method source` |
+| `--source-url URL` | git URL to fetch the release from (default: upstream GitLab); the pinned commit is verified whatever the URL; URLs carrying credentials are refused; implies `--method source` |
+| `--uninstall` | remove the plugin package (whoever installed it) or this script's source build, and files left by version 1.x |
 | `-n`, `--dry-run` | print every command that would change the system, run none of them |
 | `-y`, `--yes` | ask nothing, take the default answers (never a third-party source) |
 | `--no-refresh` | do not refresh the package metadata first |
@@ -99,9 +102,13 @@ Requirements: Bash 4.4 or later, and the usual base tools (`awk`, `sed`,
 
 | Variable | Effect |
 |---|---|
-| `DOCKLIKE_SOURCE_URL` | same as `--source-url` |
-| `DOCKLIKE_STATE_DIR` | where the source-build manifest is kept (default `/var/lib/xfce4-docklike-installer`) |
+| `DOCKLIKE_SOURCE_URL` | default for `--source-url`, checked the same way; unlike the option, it does not imply `--method source` |
 | `NO_COLOR` | disable colours |
+| `DOCKLIKE_OS_RELEASE_FILE` | for tests: read this file instead of `/etc/os-release` |
+
+Other options are deliberately not read from the environment: a stray
+`DRY_RUN` or `ASSUME_YES` exported in your shell cannot change what the
+installer does.
 
 ## What a source build does
 
@@ -115,11 +122,16 @@ When no package is available (or with `--method source`):
 3. Fetches the release tag and **checks that it is the expected commit**;
    anything else stops the installation before a single file is built.
 4. Builds as your user, then installs into a staging directory.
-5. Refuses to overwrite files it did not install (exit 5, or `--force`).
-6. Copies the files as root into the prefix and libdir of the installed
-   `libxfce4panel-2.0` (for example `/usr/lib/x86_64-linux-gnu` on Debian),
-   which is where the panel loads plugins from.
-7. Records every installed file in `/var/lib/xfce4-docklike-installer/manifest.txt`.
+5. Refuses a build that would install anything outside the panel plugin
+   directory and `<prefix>/share`, and any prefix other than `/usr` or
+   `/usr/local`.
+6. Refuses to overwrite files it did not install (exit 5, or `--force`).
+7. Copies exactly the listed files as root into the prefix and libdir of the
+   installed `libxfce4panel-2.0` (for example `/usr/lib/x86_64-linux-gnu` on
+   Debian), which is where the panel loads plugins from.
+8. Records every installed file in `/var/lib/xfce4-docklike-installer/manifest.txt`.
+   The record is written as "incomplete" before the first file is touched,
+   so an interrupted run is detected and finished by the next one.
 
 Running it again does nothing; `--force` or another `--plugin-version`
 rebuilds and removes the files the new build no longer installs. If your
@@ -135,7 +147,9 @@ them you had before. It prints how to remove them.
 - A third-party source (AUR, MLO, PPA) is a new trust root with root-level
   power over your system. It is described before the question, never chosen
   by `--yes`, and removed again if it turns out not to provide the plugin.
-  For the AUR, the PKGBUILD is shown before it is built.
+  For the AUR without a helper, the PKGBUILD is shown and the package's
+  files are listed before building (with `paru` or `yay`, their own review
+  applies; with `--yes`, nothing is shown).
 - Source builds run upstream code pinned by commit id, as your user; only
   the final copy runs as root.
 
@@ -147,7 +161,8 @@ Details and limits: [SECURITY.md](SECURITY.md) and [docs/DESIGN.md](docs/DESIGN.
 ./install.sh --uninstall
 ```
 
-It removes the package if one is installed, or exactly the files listed in
+It removes the `xfce4-docklike-plugin` package if one is installed (even if
+you installed it yourself, not this script), or exactly the files listed in
 the manifest of a source build (never a file a package owns), and offers to
 remove the files left by version 1.x of this project, which installed the
 plugin where the panel could not load it.
@@ -171,6 +186,7 @@ plugin where the panel could not load it.
 make lint               # ShellCheck and shfmt
 make test               # bats unit tests (no root, no network)
 make test-integration IMAGE=fedora:45 EXPECT=repo   # real install in a container
+make test-integration IMAGE=ubuntu:24.04 EXPECT=source AS_USER=1   # same, as a user with sudo
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/DESIGN.md](docs/DESIGN.md).

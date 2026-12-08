@@ -26,9 +26,16 @@ integration test of an affected distribution:
 make test-integration IMAGE=archlinux:latest EXPECT=repo
 make test-integration IMAGE=ubuntu:24.04 EXPECT=source
 make test-integration IMAGE=fedora:45 EXPECT=source ARGS="--method source"
+make test-integration IMAGE=ubuntu:24.04 EXPECT=source AS_USER=1
 ```
 
-CI runs all of these on every push.
+`AS_USER=1` runs the installer as a regular user with passwordless `sudo`,
+which is how people use it; root runs miss bugs such as a build directory
+the user cannot write to. Use it when the change touches privileges, the
+work directory or the AUR.
+
+CI runs all of these on every push and pull request, and weekly, since
+distribution repositories change under the installer.
 
 ## Conventions
 

@@ -14,7 +14,7 @@ lib/plan.sh             decision logic, install and uninstall flows
 lib/source.sh           pinned releases, build, staging, manifest
 lib/backends/*.sh       one file per package manager
 tests/unit/*.bats       unit tests (bats), with fixtures
-tests/integration/      end-to-end test run as root in a container
+tests/integration/      end-to-end test in a container, as root or as a user with sudo
 ```
 
 Every file under `lib/` only defines variables and functions when it is
@@ -93,7 +93,7 @@ source build of a pinned release
 | Backend | Source | Offered when | Undo |
 |---|---|---|---|
 | APT | PPA `ppa:xubuntu-dev/extras` | Ubuntu 22.04 and 24.04 (and derivatives with `UBUNTU_CODENAME` jammy or noble) | `add-apt-repository --remove`, automatic if the PPA does not provide the plugin |
-| pacman | AUR `xfce4-docklike-plugin-git` | always, but only reached when `[extra]` lacks the plugin | nothing to undo; the PKGBUILD is shown before building; refused as root |
+| pacman | AUR `xfce4-docklike-plugin-git` | always, but only reached when `[extra]` lacks the plugin | nothing to undo; without a helper and without `--yes`, the PKGBUILD is shown and the package's files listed before building; refused as root |
 | urpmi | MLO (`repository.mageialinux-online.org`) | Mageia 9, x86_64 and i586 (Mageia 9 is end of life since 2026-09-30, which the description says) | media added are recorded (diff of `urpmq --list-media`) and removed if MLO does not provide the plugin |
 
 No COPR for Fedora: the plugin is in Fedora 43 and later, and a COPR would
@@ -112,10 +112,13 @@ release tag points to:
 | 0.4.2 | autotools | libwnck 3 | `9debe3d943081091f5b2fa205513104896b55d88` |
 
 The tag is fetched with `git init` + `git fetch --depth 1 <url>
-refs/tags/<tag>` + `git checkout FETCH_HEAD`, then `HEAD^{commit}` must equal
-the pinned commit. A moved tag, a compromised mirror or a man in the middle
-stops the installation before anything is built. Because of that check,
-`--source-url` can safely point to a mirror.
+refs/tags/<tag>`; `FETCH_HEAD^{commit}` must equal the pinned commit
+**before** `git checkout FETCH_HEAD`, so no unverified file ever reaches the
+work tree. A moved tag, a compromised mirror or a man in the middle stops
+the installation before anything is built. Because of that check,
+`--source-url` can safely point to a mirror; a URL with credentials
+(`https://user:token@host/...`) is refused, since it would end up in logs
+and in the state file.
 
 **Limit:** the upstream repository uses SHA-1 object ids. A SHA-1 collision
 attack on git objects is expensive but not impossible, and git's
@@ -138,21 +141,40 @@ checks that the module ends up next to the panel's own `libclock.so`.
 
 ### Staging, manifest, conflicts
 
-1. The build installs into `$WORK_DIR/stage` (`DESTDIR`), as the user.
-2. Every file and symlink of the stage is listed: that is the manifest.
-3. Files of the manifest that already exist and were not installed by the
+1. The prefix and libdir come from `pkg-config` run with `PKG_CONFIG_PATH`,
+   `PKG_CONFIG_LIBDIR` and `PKG_CONFIG_SYSROOT_DIR` removed from its
+   environment, so the caller's environment cannot redirect them. The
+   prefix must be `/usr` or `/usr/local` (exit 3 otherwise).
+2. The build installs into `$WORK_DIR/stage` (`DESTDIR`), as the user.
+3. Every file and symlink of the stage is listed: that is the manifest.
+   Each path must pass the **allow-list**: absolute, normalised, no control
+   character, and below `<libdir>/xfce4/panel/plugins/` or
+   `<prefix>/share/`. One path outside it and the build is refused: a
+   compromised build system cannot drop a file into `/usr/bin`.
+4. Files of the manifest that already exist and were not installed by the
    previous source build are conflicts: exit 5, unless `--force`.
-4. Files of the previous build that the new one no longer installs are
+5. The state file is written with `state=incomplete` and the union of the
+   previous and new manifests, before anything on disk changes.
+6. Files of the previous build that the new one no longer installs are
    removed (upgrade).
-5. The stage is copied with `tar -C / --no-same-owner --no-overwrite-dir
-   --keep-directory-symlink`, archiving the top-level entries and never `.`:
-   extracting `.` would apply the stage's permissions to `/`.
-6. The manifest and a small `install-info` (version, commit, prefix,
-   libdir, URL, date) go to `/var/lib/xfce4-docklike-installer/`.
+7. Exactly the manifest entries are copied: `tar --no-recursion
+   --verbatim-files-from -T -` on the stage side, `tar -C / --no-same-owner
+   --no-overwrite-dir --keep-directory-symlink` as root. Directories are
+   never archived, so a missing one is created by root with the umask
+   (0755), not with the stage's mode, and `/` itself is never extracted.
+8. The state file is rewritten with `state=complete` and the new manifest.
+
+State lives in `/var/lib/xfce4-docklike-installer/` (`manifest.txt`, and
+`install-info`: state, version, commit, prefix, libdir, URL, date). A run
+that finds `state=incomplete` rebuilds when a source build is the plan, and
+stops (exit 5) before switching to a package, because the files on disk are
+in an unknown mix.
 
 Removal deletes only manifest entries that are absolute, normalised (no
-`..`, `.`, `//`) and below the recorded prefix, and skips any file a package
-now owns.
+`..`, `.`, `//`, no trailing `/.` or `/..`) and below the recorded prefix,
+refuses a recorded prefix other than `/usr` or `/usr/local`, and skips any
+file a package now owns. Tests run all of this against a temporary
+`INSTALL_ROOT` instead of `/`.
 
 The process runs with `umask 022` so that installed files are readable by
 everyone whatever the caller's umask.
@@ -165,14 +187,23 @@ everyone whatever the caller's umask.
 - `set -e` is ignored inside a function called from a condition
   (`if f`, `f || x`). Functions that are called that way (`tp_install`)
   check each step themselves; functions that must not be
-  (`_handle_existing_source_build`) report through a variable
-  (`INSTALL_DONE`) instead of their status.
+  (`_handle_existing_source_build`) report through variables
+  (`INSTALL_DONE`, `REBUILD_SOURCE`) instead of their status.
 - `pipefail` plus `grep -q` can turn a match into a failure (SIGPIPE on the
   writer): outputs are captured first, then matched.
 - Every command that changes the system goes through `run_cmd`, `run_root`
   or `run_in`. In dry-run mode they print the command (shell-quoted, ready to
   paste) instead of running it, and questions take their default answer, so
-  that a dry run shows the whole path.
+  that a dry run shows the whole path. Two exceptions, both explicit: the
+  `tar | tar` pipeline of the install step (a pipeline cannot go through
+  `run_cmd`; it checks `DRY_RUN` itself and prints the pipeline), and the
+  removal of the work directory, which only touches a directory this run
+  created (`WORK_DIR_CREATED`).
+- `run_cmd` is not called `run`: bats defines `run`, and the tests source
+  the library.
+- Options are set by `install.sh` only, never read from the environment
+  (`DOCKLIKE_SOURCE_URL` aside), so that an exported `DRY_RUN=0` cannot
+  surprise anyone.
 - Package-manager output is read with `LC_ALL=C`.
 - Prompts read from `/dev/tty` (`PROMPT_IN`), so that piping the script
   does not feed answers by accident; tests point them at files.
@@ -183,5 +214,7 @@ everyone whatever the caller's umask.
 - `make test`: bats. No root, no network. Package managers are replaced by
   shell functions or stub executables that print recorded output
   (`tests/unit/fixtures/`, where each file's origin is documented).
-- `make test-integration IMAGE=... EXPECT=repo|source|any`: the real thing,
-  as root in a throwaway container. CI runs it in 13 jobs on 10 images.
+- `make test-integration IMAGE=... EXPECT=repo|source|any [AS_USER=1]`: the
+  real thing in a throwaway container, as root, or with `AS_USER=1` as a
+  regular user with passwordless `sudo` (how the installer is meant to be
+  used). CI runs it in 16 jobs on 10 images, 3 of them as a user.
