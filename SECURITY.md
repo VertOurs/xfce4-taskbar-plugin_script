@@ -28,30 +28,52 @@ into `/usr`. This is what it relies on.
 Other measures:
 
 - `/etc/os-release` is parsed, never sourced.
-- Options are not read from the environment (except `DOCKLIKE_SOURCE_URL`,
-  checked like `--source-url`), so an exported variable cannot turn a real
-  run into something else.
+- Options are not read from the environment, so an exported variable
+  cannot turn a real run into something else. Two exceptions:
+  `DOCKLIKE_SOURCE_URL`, checked like `--source-url`, and
+  `DOCKLIKE_OS_RELEASE_FILE` (meant for tests), which changes the backend
+  chosen. Neither crosses `sudo`, which resets the environment, and both
+  only affect the run of the user who sets them.
 - The work directory is created with `mktemp -d` (mode 0700), not a
   predictable path in `/tmp`, and only a directory this run created is ever
   deleted.
-- **Allow-list of installed paths.** A source build may only install below
-  the panel plugin directory (`<libdir>/xfce4/panel/plugins/`) and
-  `<prefix>/share/`, with a prefix of `/usr` or `/usr/local` read from
+- **Allow-list of installed files.** A source build may only install the
+  plugin's own files: `libdocklike.so` (and libtool's `libdocklike.la`) in
+  `<libdir>/xfce4/panel/plugins/`, `docklike.desktop` in
+  `<prefix>/share/xfce4/panel/plugins/`, and
+  `<prefix>/share/locale/<lang>/LC_MESSAGES/xfce4-docklike-plugin.mo`. A
+  wider rule such as "anything under `/usr/share`" would let a hostile
+  build add a polkit rule or a D-Bus system service, which give root. Each
+  entry must also be a regular file: symlinks, fifos and devices are
+  refused. The prefix must be `/usr` or `/usr/local`, read from
   `pkg-config` with `PKG_CONFIG_PATH`, `PKG_CONFIG_LIBDIR` and
   `PKG_CONFIG_SYSROOT_DIR` ignored. A build that stages anything else is
   refused before any root step.
-- Files are installed with `umask 022`, `tar --no-same-owner
-  --no-overwrite-dir --keep-directory-symlink`, copying only the entries of
-  the manifest (`--no-recursion`): a missing parent directory is created
-  0755, never with the stage's permissions, and nothing is extracted over
-  `/` itself.
+- **No special modes.** `tar` run as root keeps the archived modes by
+  default, setuid bit included. The archive is written with
+  `--mode=go-w,a-st` and extracted with `--no-same-permissions` (the umask,
+  022, applies), so no installed file is setuid, setgid, or writable by
+  group or others, whatever the stage contains.
+- Files are installed with `tar --no-same-owner --no-overwrite-dir
+  --keep-directory-symlink`, copying only the entries of the manifest
+  (`--no-recursion`): a missing parent directory is created 0755, never
+  with the stage's permissions, and nothing is extracted over `/` itself.
+  After the copy, every installed entry must be a regular file: a process
+  of the user that swapped a checked file for a symlink in the stage is
+  caught (the run stops and `--uninstall` removes what was copied).
+- The build runs without the caller's `CFLAGS`, `LDFLAGS`, `CC`,
+  `PKG_CONFIG_*`, `LD_*` and similar variables: what is installed for every
+  user does not depend on one user's environment (an rpath into a home
+  directory, a private Xfce).
 - **Crash safety.** Before the first file is removed or copied, the state
   file records the run as incomplete, with the union of the old and new
   file lists. An interrupted run is therefore never mistaken for a finished
   one, and `--uninstall` still knows every file that may be on disk.
 - Uninstalling deletes only manifest entries that are absolute, normalised
   paths below the recorded prefix, refuses a state file whose prefix is not
-  `/usr` or `/usr/local`, and never deletes a file a package owns.
+  `/usr` or `/usr/local`, and never deletes a file a package owns (on the
+  backends that can tell: APT, pacman, DNF, zypper and urpmi; eopkg and
+  moss have no such query in this installer).
 - Existing files that the installer did not write are never overwritten
   without `--force`.
 - CI runs with read-only token permissions and actions pinned by commit.
@@ -71,6 +93,8 @@ Other measures:
   is root-owned; whoever can write there can make `--uninstall` delete
   files under `/usr` (only there, and never package-owned ones). That
   requires root already.
+- **Root runs build as root.** Started as root (`sudo ./install.sh`), the
+  installer warns, then builds as root. Run it as a regular user.
 - **No lock against concurrent runs.** Two installers started at the same
   time can interleave; the package manager's own lock covers packages, not
   source builds.

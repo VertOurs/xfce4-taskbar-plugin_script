@@ -122,9 +122,9 @@ When no package is available (or with `--method source`):
 3. Fetches the release tag and **checks that it is the expected commit**;
    anything else stops the installation before a single file is built.
 4. Builds as your user, then installs into a staging directory.
-5. Refuses a build that would install anything outside the panel plugin
-   directory and `<prefix>/share`, and any prefix other than `/usr` or
-   `/usr/local`.
+5. Refuses a build that would install anything but the plugin's own files
+   (module, `.desktop` file, translations), anything that is not a regular
+   file, and any prefix other than `/usr` or `/usr/local`.
 6. Refuses to overwrite files it did not install (exit 5, or `--force`).
 7. Copies exactly the listed files as root into the prefix and libdir of the
    installed `libxfce4panel-2.0` (for example `/usr/lib/x86_64-linux-gnu` on
@@ -133,7 +133,8 @@ When no package is available (or with `--method source`):
    The record is written as "incomplete" before the first file is touched,
    so an interrupted run is detected and finished by the next one.
 
-Running it again does nothing; `--force` or another `--plugin-version`
+Running it again does nothing (unless the installed module has gone
+missing, then it rebuilds); `--force` or another `--plugin-version`
 rebuilds and removes the files the new build no longer installs. If your
 distribution starts packaging the plugin later, the next run offers to
 replace the source build by the package.
@@ -163,7 +164,8 @@ Details and limits: [SECURITY.md](SECURITY.md) and [docs/DESIGN.md](docs/DESIGN.
 
 It removes the `xfce4-docklike-plugin` package if one is installed (even if
 you installed it yourself, not this script), or exactly the files listed in
-the manifest of a source build (never a file a package owns), and offers to
+the manifest of a source build (never a file a package owns, where the
+package manager can tell), and offers to
 remove the files left by version 1.x of this project, which installed the
 plugin where the panel could not load it.
 
@@ -178,6 +180,10 @@ plugin where the panel could not load it.
   `./install.sh --uninstall`, or `--force` if you know what they are.
 - **"cannot ask ... without a terminal".** Run it from a terminal, or pass
   `--yes` (and `--method` if you want something else than the default).
+- **"could not find out whether your repositories provide ...".** The
+  package manager could not read a repository (network, mirror, proxy).
+  The installer stops rather than building something your distribution may
+  package: fix the repositories, or pass `--method source` on purpose.
 - **On RHEL, Alma or Rocky.** Xfce comes from EPEL: `sudo dnf install epel-release`.
 
 ## Development

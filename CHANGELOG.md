@@ -25,13 +25,17 @@ load it. The audit is in `docs/AUDIT-INITIAL.md`.
   `--dry-run`, `--yes`, `--no-refresh`, `--force`, `--keep-work-dir`,
   `--verbose`, `--version`; documented exit codes.
 - Detection and removal of the files installed by 1.x.
-- 123 bats unit tests, a container integration test (as root or as a user
+- 134 bats unit tests, a container integration test (as root or as a user
   with `sudo`), and a CI matrix of 16 jobs on 10 distribution images, run
   weekly as well; `Makefile`; `docs/DESIGN.md`, `SECURITY.md`,
   `CONTRIBUTING.md`; Dependabot for the pinned GitHub Actions.
-- Hardening of source builds: allow-list of installed paths, copy of the
-  manifest entries only, prefix limited to `/usr` and `/usr/local`, commit
-  verified before checkout, crash-safe install state.
+- Hardening of source builds: only the plugin's own files, as regular
+  files, without setuid bits or group or world write; copy of the manifest
+  entries only; prefix limited to `/usr` and `/usr/local`; build without
+  the caller's compiler and linker variables; commit verified before
+  checkout; crash-safe install state.
+- A repository that cannot be read stops the installer instead of being
+  taken for "the plugin is not packaged".
 
 ### Changed
 - The plugin is installed into the libdir of `libxfce4panel-2.0`

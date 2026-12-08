@@ -53,7 +53,7 @@ checks that every backend defines them.
 | `PM_LABEL` | name shown to the user |
 | `pm_init` | check that the tools exist; may refuse the system (pacman without sync databases) |
 | `pm_refresh` | refresh metadata, or nothing when that would be harmful or useless |
-| `pm_query PKG` | print the upstream version available from the configured repositories, or fail. `?` means available, version unknown (moss) |
+| `pm_query PKG` | print the upstream version available from the configured repositories. Exit 1: not available; exit 2: the query failed (unreadable repository), which stops the installer instead of falling back to a source build. `?` means available, version unknown (moss) |
 | `pm_installed PKG` | true when the package is installed |
 | `pm_owns PATH` | true when a package owns the file (optional) |
 | `pm_install PKG...`, `pm_remove PKG...` | through `run_root`, so that dry-run and logging apply |
@@ -145,12 +145,18 @@ checks that the module ends up next to the panel's own `libclock.so`.
    `PKG_CONFIG_LIBDIR` and `PKG_CONFIG_SYSROOT_DIR` removed from its
    environment, so the caller's environment cannot redirect them. The
    prefix must be `/usr` or `/usr/local` (exit 3 otherwise).
-2. The build installs into `$WORK_DIR/stage` (`DESTDIR`), as the user.
-3. Every file and symlink of the stage is listed: that is the manifest.
-   Each path must pass the **allow-list**: absolute, normalised, no control
-   character, and below `<libdir>/xfce4/panel/plugins/` or
-   `<prefix>/share/`. One path outside it and the build is refused: a
-   compromised build system cannot drop a file into `/usr/bin`.
+2. The build installs into `$WORK_DIR/stage` (`DESTDIR`), as the user,
+   with the compiler, linker and `pkg-config` variables of the caller's
+   environment removed (`BUILD_ENV_UNSET`).
+3. Every entry of the stage but directories is listed: that is the
+   manifest. Each path must pass the **allow-list**: absolute, normalised,
+   no control character, and one of the plugin's own files
+   (`<libdir>/xfce4/panel/plugins/libdocklike.{so,la}`,
+   `<prefix>/share/xfce4/panel/plugins/docklike.desktop`,
+   `<prefix>/share/locale/<lang>/LC_MESSAGES/xfce4-docklike-plugin.mo`).
+   Each entry must be a regular file. One wrong entry and the build is
+   refused: a compromised build system cannot drop a file into `/usr/bin`,
+   a polkit rule into `/usr/share/polkit-1`, or a symlink anywhere.
 4. Files of the manifest that already exist and were not installed by the
    previous source build are conflicts: exit 5, unless `--force`.
 5. The state file is written with `state=incomplete` and the union of the
@@ -158,17 +164,21 @@ checks that the module ends up next to the panel's own `libclock.so`.
 6. Files of the previous build that the new one no longer installs are
    removed (upgrade).
 7. Exactly the manifest entries are copied: `tar --no-recursion
-   --verbatim-files-from -T -` on the stage side, `tar -C / --no-same-owner
-   --no-overwrite-dir --keep-directory-symlink` as root. Directories are
-   never archived, so a missing one is created by root with the umask
-   (0755), not with the stage's mode, and `/` itself is never extracted.
+   --verbatim-files-from --mode=go-w,a-st -T -` on the stage side,
+   `tar -C / --no-same-owner --no-same-permissions --no-overwrite-dir
+   --keep-directory-symlink` as root. Directories are never archived, so a
+   missing one is created by root with the umask (0755), not with the
+   stage's mode, and `/` itself is never extracted. No installed file can
+   be setuid or writable by others. Every installed entry is then checked
+   to be a regular file, in case the stage changed during the copy.
 8. The state file is rewritten with `state=complete` and the new manifest.
 
 State lives in `/var/lib/xfce4-docklike-installer/` (`manifest.txt`, and
 `install-info`: state, version, commit, prefix, libdir, URL, date). A run
 that finds `state=incomplete` rebuilds when a source build is the plan, and
 stops (exit 5) before switching to a package, because the files on disk are
-in an unknown mix.
+in an unknown mix. A complete record whose module is no longer on disk (a
+package installed over it, then removed) is rebuilt as well.
 
 Removal deletes only manifest entries that are absolute, normalised (no
 `..`, `.`, `//`, no trailing `/.` or `/..`) and below the recorded prefix,
