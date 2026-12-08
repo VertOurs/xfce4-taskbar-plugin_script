@@ -120,7 +120,7 @@ des tests qui échouent sur l'ancien code (vérifié pour `e6c72fc`, `b336381`,
 | I5 | faible | CI sur `push` et `pull_request` : chaque PR interne tourne deux fois. | **ouvert** |
 | I6 | faible | Nom du dépôt (`xfce4-taskbar-plugin_script`) différent du nom du projet (`xfce4-docklike-installer`) ; ni description ni sujets sur GitHub. | **ouvert** |
 | I7 | info | Dossier `claude/` (notes de travail en français) dans un dépôt public ; documentation mêlant français (audit, revue) et anglais (le reste). | **ouvert** : décision du mainteneur |
-| I8 | info | Historique majoritairement produit par un assistant (commits signés « Claude », avec mention de co-auteur). C'est transparent ; un recruteur attendra que le mainteneur sache expliquer chaque choix (DESIGN.md aide). | **accepté** |
+| I8 | info | Historique majoritairement produit par un assistant (commits signés « Claude », avec mention de co-auteur). C'est transparent, et DESIGN.md documente le pourquoi de chaque choix. | **accepté** |
 | I9 | info | Mageia 9, en fin de vie depuis le 30 septembre 2026, est sorti de la CI : ses miroirs ne répondent plus. Le chemin MLO n'a donc jamais été exécuté pour de vrai, seulement en `--dry-run` avant le retrait des miroirs. | **accepté**, documenté dans le README |
 
 Bons points : jeton en lecture seule (`contents: read`),
@@ -154,8 +154,3 @@ testés.
 3. des images CI épinglées et un job bash 4.4 (I2, I3) ;
 4. une release `v2.0.0` taguée (I4).
 
-Vue de recruteur : le dépôt montre une vraie maîtrise des pièges de Bash,
-de la sécurité d'un outil privilégié et de l'outillage d'un projet
-open source. Le point qui ferait la différence en entretien : que le
-mainteneur sache défendre chacun des choix de DESIGN.md et de cette revue,
-y compris les points laissés ouverts.

@@ -207,38 +207,36 @@ Points faibles :
 | Fichiers communautaires | Pas de `SECURITY.md`, `CONTRIBUTING.md`, `.editorconfig`. |
 | Historique | Messages hétérogènes (« script », « Readme brut », puis messages soignés en anglais). |
 
-## 6. Regard d'un recruteur (profil senior exigeant)
+## 6. Points forts et points faibles
 
-### Ce qui joue en faveur
+### Points forts
 
-- Le problème choisi est réel et concret (outillage Linux de bureau).
+- Le problème traité est réel et concret (outillage Linux de bureau).
 - Les commits de septembre 2026 montrent une démarche de durcissement
   (`set -euo pipefail`, moindre privilège pour la compilation, CI, changelog).
 - Le README explique le « pourquoi » avant le « comment ».
 
-### Ce qui joue contre
+### Points faibles
 
 1. **Le livrable ne marche pas**, et rien dans le dépôt ne permet de s'en
    apercevoir (pas de test d'intégration). C'est le premier point qu'un
-   relecteur senior vérifie.
+   relecteur vérifie.
 2. **Hypothèses non vérifiées** : le README affirme une indisponibilité qui
    n'est plus vraie depuis 2025 ; le chemin d'installation n'a jamais été
    validé sur Debian multiarch.
 3. **Pas de modèle de menace** : compiler la tête de `master` en root sans
-   épinglage est précisément ce qu'un profil senior doit savoir éviter.
-4. **Périmètre trop étroit pour démontrer une conception** : 41 lignes
-   séquentielles ne montrent ni architecture, ni testabilité, ni gestion de la
-   variabilité entre distributions.
-5. **Signaux de surface** : le durcissement de 2026 corrige la forme
+   épinglage est à proscrire pour un outil qui modifie le système.
+4. **Pas de structure** : 41 lignes séquentielles, sans testabilité ni
+   gestion de la variabilité entre distributions.
+5. **Correctifs de surface** : le durcissement de 2026 corrige la forme
    (guillemets, stderr) sans corriger le fond (version, chemin, intégrité).
 
-### Verdict recruteur
+### Conclusion
 
-En l'état, le dépôt dessert la candidature : il montre de bonnes habitudes de
-forme, mais pas la rigueur de vérification attendue d'un profil senior. Pour
-devenir une vitrine, il doit démontrer : une conception modulaire et testable,
-une gestion explicite des sources de confiance, des tests automatisés sur de
-vraies distributions, et une documentation exacte et sourcée.
+En l'état, le dépôt ne remplit plus sa fonction. Pour redevenir fiable, il
+lui faut : une conception modulaire et testable, une gestion explicite des
+sources de confiance, des tests automatisés sur de vraies distributions, et
+une documentation exacte et sourcée.
 
 ## 7. Recommandations retenues pour la réécriture
 
