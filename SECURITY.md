@@ -2,15 +2,16 @@
 
 ## Reporting a vulnerability
 
-Please report security issues privately, through GitHub's
-[private vulnerability reporting](https://github.com/VertOurs/xfce4-taskbar-plugin_script/security/advisories/new)
-if it is enabled on this repository. Otherwise open an issue that only asks
-for a private contact, without details.
+Please do not describe a vulnerability in a public issue. Open an issue
+that only asks for a private contact, without details, and the maintainer
+will get in touch.
 
 Vulnerabilities of the plugin itself belong to the Xfce project:
 <https://gitlab.xfce.org/panel-plugins/xfce4-docklike-plugin>.
 
-Only the latest release of the installer is maintained.
+Only the latest release of the installer is maintained. The project is in
+maintenance mode (see the README): reports are handled on a best-effort
+basis.
 
 ## What the installer trusts, and what it does as root
 

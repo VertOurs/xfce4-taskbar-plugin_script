@@ -6,9 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-To be released as 2.0.0. A rewrite. Version 1.0.0 no longer worked (upstream dropped `autogen.sh` in
+## [2.0.0] - 2026-12-08
+
+A rewrite. Version 1.0.0 no longer worked (upstream dropped `autogen.sh` in
 0.5.1) and installed the plugin where the Debian and Ubuntu panels could not
-load it. The audit is in `docs/AUDIT-INITIAL.md`.
+load it. The audit is in `docs/AUDIT-INITIAL.md`, the outside review of this
+version in `REVIEW.md`.
+
+With this release the project enters maintenance mode: it works and is
+tested by CI, but it is not under active development (see the README).
 
 ### Added
 - `install.sh`, which installs the plugin from the distribution's
@@ -25,7 +31,7 @@ load it. The audit is in `docs/AUDIT-INITIAL.md`.
   `--dry-run`, `--yes`, `--no-refresh`, `--force`, `--keep-work-dir`,
   `--verbose`, `--version`; documented exit codes.
 - Detection and removal of the files installed by 1.x.
-- 134 bats unit tests, a container integration test (as root or as a user
+- 135 bats unit tests, a container integration test (as root or as a user
   with `sudo`), and a CI matrix of 16 jobs on 10 distribution images, run
   weekly as well; `Makefile`; `docs/DESIGN.md`, `SECURITY.md`,
   `CONTRIBUTING.md`; Dependabot for the pinned GitHub Actions.
@@ -75,3 +81,7 @@ load it. The audit is in `docs/AUDIT-INITIAL.md`.
 ### Fixed
 - Script no longer continues silently after a failed command (`set -euo pipefail`)
 - Re-runs no longer fail due to a leftover clone directory in `/tmp`
+
+[Unreleased]: https://github.com/VertOurs/xfce4-taskbar-plugin_script/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/VertOurs/xfce4-taskbar-plugin_script/compare/v1.0.0...v2.0.0
+[1.0.0]: https://github.com/VertOurs/xfce4-taskbar-plugin_script/releases/tag/v1.0.0

@@ -1,6 +1,10 @@
 # Contributing
 
-Issues and pull requests are welcome. Please keep changes small and focused.
+The project is in maintenance mode (see the README): it works and is not
+under active development. Bug reports, fixes, and updates for distributions
+that change are welcome and are reviewed on a best-effort basis. New
+features are unlikely to be accepted unless they are small and come with
+tests. Please keep changes small and focused.
 
 ## Requirements
 
@@ -34,8 +38,9 @@ which is how people use it; root runs miss bugs such as a build directory
 the user cannot write to. Use it when the change touches privileges, the
 work directory or the AUR.
 
-CI runs all of these on every push and pull request, and weekly, since
-distribution repositories change under the installer.
+CI runs all of these on every pull request and every push to `main`, and
+weekly, since distribution repositories change under the installer (GitHub
+pauses that weekly run after 60 days without activity in the repository).
 
 ## Conventions
 
