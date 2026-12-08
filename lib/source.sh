@@ -166,9 +166,21 @@ source_detect_paths() {
 	log_info "Install locations (from libxfce4panel-2.0): prefix $INSTALL_PREFIX, libdir $INSTALL_LIBDIR"
 }
 
+# Variables that would make the build depend on the caller's environment
+# (a private Xfce in ~/.local, an rpath into a home directory, a preloaded
+# library) while its result is installed for every user.
+readonly -a BUILD_ENV_UNSET=(PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR
+	CC CXX CPP CFLAGS CPPFLAGS CXXFLAGS LDFLAGS LIBS LD_LIBRARY_PATH LD_RUN_PATH LD_PRELOAD
+	ACLOCAL_PATH)
+
 source_build() {
 	local jobs
 	jobs=$(nproc 2>/dev/null) || jobs=2
+	# The build is the last step that runs tools of the caller's choosing.
+	unset "${BUILD_ENV_UNSET[@]}"
+	if ((EUID == 0)); then
+		log_warn "running as root: the build runs as root too. Run this script as a regular user to build without privileges."
+	fi
 	BUILD_DIR="$WORK_DIR/build"
 	STAGE_DIR="$WORK_DIR/stage"
 	log_info "Building $PLUGIN_PACKAGE $SRC_VERSION ($SRC_BUILD)"
@@ -193,13 +205,23 @@ source_build() {
 	esac
 }
 
-# _install_path_allowed PATH : a source build only installs the panel
-# module and data files: below LIBDIR/xfce4/panel/plugins or PREFIX/share.
+# _install_path_allowed PATH : a source build installs exactly the files of
+# the plugin: its module (and libtool's .la), its .desktop file and its
+# translations. Anything else under /usr, even under /usr/share, can give
+# root to whoever wrote it (polkit rules, D-Bus system services...).
 _install_path_allowed() {
-	local path=$1
+	local path=$1 locale
 	[[ $path != *[[:cntrl:]]* ]] || return 1
 	_manifest_path_is_safe "$path" "$INSTALL_PREFIX" || return 1
-	[[ $path == "$INSTALL_LIBDIR/xfce4/panel/plugins/"* || $path == "$INSTALL_PREFIX/share/"* ]]
+	case $path in
+	"$INSTALL_LIBDIR/xfce4/panel/plugins/libdocklike.so" | \
+		"$INSTALL_LIBDIR/xfce4/panel/plugins/libdocklike.la" | \
+		"$INSTALL_PREFIX/share/xfce4/panel/plugins/docklike.desktop")
+		return 0
+		;;
+	esac
+	locale=${path#"$INSTALL_PREFIX/share/locale/"}
+	[[ $locale != "$path" && $locale =~ ^[A-Za-z0-9_.@-]+/LC_MESSAGES/xfce4-docklike-plugin\.mo$ ]]
 }
 
 # source_stage_manifest : list every file the build installed in the stage,
@@ -211,16 +233,22 @@ source_stage_manifest() {
 	if ((DRY_RUN)); then
 		return 0
 	fi
-	(cd -- "$STAGE_DIR" && find . \( -type f -o -type l \) -print) \
+	# Every entry but directories: symlinks, fifos or devices are listed so
+	# that they are refused below, not silently skipped.
+	(cd -- "$STAGE_DIR" && find . ! -type d -print) \
 		| sed 's|^\.||' | LC_ALL=C sort >"$STAGE_MANIFEST"
-	if ! grep -q '/xfce4/panel/plugins/libdocklike\.so$' "$STAGE_MANIFEST"; then
-		die "the build did not produce xfce4/panel/plugins/libdocklike.so"
+	if ! grep -qxF -- "$INSTALL_LIBDIR/xfce4/panel/plugins/libdocklike.so" "$STAGE_MANIFEST"; then
+		die "the build did not produce $INSTALL_LIBDIR/xfce4/panel/plugins/libdocklike.so"
 	fi
 	while IFS= read -r path; do
-		_install_path_allowed "$path" || refused+=("$path")
+		if ! _install_path_allowed "$path"; then
+			refused+=("$(printf '%q' "$path") (not a file of the plugin)")
+		elif [[ ! -f $STAGE_DIR$path || -L $STAGE_DIR$path ]]; then
+			refused+=("$(printf '%q' "$path") (not a regular file)")
+		fi
 	done <"$STAGE_MANIFEST"
 	if ((${#refused[@]})); then
-		log_error "the build installs files outside $INSTALL_LIBDIR/xfce4/panel/plugins and $INSTALL_PREFIX/share:"
+		log_error "the build installs files this script does not expect:"
 		printf '    %s\n' "${refused[@]}" >&2
 		die "refusing to install this build"
 	fi
@@ -228,6 +256,15 @@ source_stage_manifest() {
 
 source_is_installed() {
 	[[ -r "$STATE_DIR/manifest.txt" && -r "$STATE_DIR/install-info" ]]
+}
+
+# source_module_present : true when the module of the recorded source build
+# is still on disk. A package installed over it and removed since takes the
+# files with it, and the manifest alone would claim they are there.
+source_module_present() {
+	local module
+	module=$(grep -m 1 -- '/xfce4/panel/plugins/libdocklike\.so$' "$STATE_DIR/manifest.txt") || return 1
+	[[ -f $INSTALL_ROOT$module ]]
 }
 
 # source_state_get KEY : read a value from the install-info file.
@@ -331,8 +368,12 @@ source_remove_stale() {
 # source_install_files : copy the files of the manifest, and nothing else,
 # from the stage to the system, as root.
 source_install_files() {
-	local -a archive=(tar -C "$STAGE_DIR" --no-recursion --verbatim-files-from -cf - -T -)
-	local -a extract=(tar -C "${INSTALL_ROOT:-/}" --no-same-owner --no-overwrite-dir --keep-directory-symlink -xf -)
+	local path
+	local -a wrong=()
+	# shellcheck disable=SC2054 # the comma belongs to the value of --mode
+	local -a archive=(tar -C "$STAGE_DIR" --no-recursion --verbatim-files-from --mode=go-w,a-st -cf - -T -)
+	local -a extract=(tar -C "${INSTALL_ROOT:-/}" --no-same-owner --no-same-permissions --no-overwrite-dir
+		--keep-directory-symlink -xf -)
 	if ((DRY_RUN)); then
 		_print_dry_run "sed 's|^/||' manifest.txt | $(quote_cmd "${archive[@]}") | $(quote_cmd "${ROOT_CMD[@]}" "${extract[@]}")"
 		return 0
@@ -340,11 +381,24 @@ source_install_files() {
 	# Only the checked paths of the manifest are archived, never a directory
 	# and never ".": whatever else appears in the user-writable stage is not
 	# copied, and the directories that are missing are created by root with
-	# the umask (0755), not with the stage's modes. --no-overwrite-dir keeps
-	# the metadata of existing directories, --keep-directory-symlink keeps
-	# symlinked directories such as /usr/lib64 -> lib.
+	# the umask (0755), not with the stage's modes. File modes lose the
+	# setuid, setgid and sticky bits and group or world write twice: when
+	# archived (--mode) and when extracted (--no-same-permissions, which
+	# applies the umask; tar run as root keeps the archived modes otherwise).
+	# --no-overwrite-dir keeps the metadata of existing directories,
+	# --keep-directory-symlink keeps symlinked directories such as
+	# /usr/lib64 -> lib.
 	log_info "Installing files"
 	sed 's|^/||' -- "$STAGE_MANIFEST" | "${archive[@]}" | "${ROOT_CMD[@]}" "${extract[@]}"
+
+	# The stage belongs to the user: a process of theirs could swap a checked
+	# file for a symlink before tar reads it. Check what was installed.
+	while IFS= read -r path; do
+		[[ -f $INSTALL_ROOT$path && ! -L $INSTALL_ROOT$path ]] || wrong+=("$(printf '%q' "$path")")
+	done <"$STAGE_MANIFEST"
+	if ((${#wrong[@]})); then
+		die "these installed entries are not regular files, the stage was changed during the copy: ${wrong[*]}. Remove them with --uninstall."
+	fi
 }
 
 # source_write_state STATE MANIFEST : record the build. STATE is

@@ -162,15 +162,41 @@ staged() {
 
 # --- Manifest and confinement ------------------------------------------------
 
-@test "the manifest lists files and symlinks of the stage, not directories" {
-	staged /usr/lib/xfce4/panel/plugins/libdocklike.so /usr/share/locale/fr/LC_MESSAGES/xfce4-docklike-plugin.mo
-	ln -s libdocklike.so "$STAGE_DIR/usr/lib/xfce4/panel/plugins/libdocklike.so.0"
+@test "the manifest lists the files of the stage, not directories" {
+	staged /usr/lib/xfce4/panel/plugins/libdocklike.so /usr/lib/xfce4/panel/plugins/libdocklike.la \
+		/usr/share/xfce4/panel/plugins/docklike.desktop /usr/share/locale/sr@latin/LC_MESSAGES/xfce4-docklike-plugin.mo
 	source_stage_manifest
 	run cat "$STAGE_MANIFEST"
-	[ "${lines[0]}" = /usr/lib/xfce4/panel/plugins/libdocklike.so ]
-	[ "${lines[1]}" = /usr/lib/xfce4/panel/plugins/libdocklike.so.0 ]
-	[ "${lines[2]}" = /usr/share/locale/fr/LC_MESSAGES/xfce4-docklike-plugin.mo ]
-	[ "${#lines[@]}" -eq 3 ]
+	[ "${lines[0]}" = /usr/lib/xfce4/panel/plugins/libdocklike.la ]
+	[ "${lines[1]}" = /usr/lib/xfce4/panel/plugins/libdocklike.so ]
+	[ "${lines[2]}" = /usr/share/locale/sr@latin/LC_MESSAGES/xfce4-docklike-plugin.mo ]
+	[ "${lines[3]}" = /usr/share/xfce4/panel/plugins/docklike.desktop ]
+	[ "${#lines[@]}" -eq 4 ]
+}
+
+@test "only the plugin's own files are accepted, even under share" {
+	staged /usr/lib/xfce4/panel/plugins/libdocklike.so \
+		/usr/share/polkit-1/rules.d/00-x.rules \
+		/usr/share/dbus-1/system-services/x.service \
+		/usr/share/locale/fr/LC_MESSAGES/other.mo \
+		/usr/lib/xfce4/panel/plugins/libother.so
+	run source_stage_manifest
+	[ "$status" -eq 1 ]
+	[[ $output == *'/usr/share/polkit-1/rules.d/00-x.rules (not a file of the plugin)'* ]]
+	[[ $output == *'/usr/share/dbus-1/system-services/x.service'* ]]
+	[[ $output == *'/usr/share/locale/fr/LC_MESSAGES/other.mo'* ]]
+	[[ $output == *'/usr/lib/xfce4/panel/plugins/libother.so'* ]]
+}
+
+@test "symlinks and other special files in the stage are rejected" {
+	staged /usr/lib/xfce4/panel/plugins/libdocklike.so
+	mkdir -p -- "$STAGE_DIR/usr/share/xfce4/panel/plugins"
+	ln -s /home/someone/evil.desktop "$STAGE_DIR/usr/share/xfce4/panel/plugins/docklike.desktop"
+	mkfifo -- "$STAGE_DIR/usr/lib/xfce4/panel/plugins/libdocklike.la"
+	run source_stage_manifest
+	[ "$status" -eq 1 ]
+	[[ $output == *'docklike.desktop (not a regular file)'* ]]
+	[[ $output == *'libdocklike.la (not a regular file)'* ]]
 }
 
 @test "a build without the panel module is rejected" {
@@ -201,6 +227,29 @@ staged() {
 	[ -f "$INSTALL_ROOT/usr/share/xfce4/panel/plugins/docklike.desktop" ]
 	[ ! -e "$INSTALL_ROOT/usr/share/added-later" ]
 	[ "$(stat -c %a "$INSTALL_ROOT/usr/share/xfce4")" = 755 ]
+}
+
+@test "installed files never keep setuid bits or group and world write" {
+	umask 022
+	staged /usr/lib/xfce4/panel/plugins/libdocklike.so /usr/share/xfce4/panel/plugins/docklike.desktop
+	chmod 4777 "$STAGE_DIR/usr/lib/xfce4/panel/plugins/libdocklike.so"
+	chmod 0666 "$STAGE_DIR/usr/share/xfce4/panel/plugins/docklike.desktop"
+	source_stage_manifest
+	source_install_files
+	[ "$(stat -c %a "$INSTALL_ROOT/usr/lib/xfce4/panel/plugins/libdocklike.so")" = 755 ]
+	[ "$(stat -c %a "$INSTALL_ROOT/usr/share/xfce4/panel/plugins/docklike.desktop")" = 644 ]
+}
+
+@test "a staged file swapped for a symlink after the checks is caught" {
+	staged /usr/lib/xfce4/panel/plugins/libdocklike.so
+	source_stage_manifest
+	# A link inside the directory: some tar wrappers turn links that leave
+	# the extraction directory into plain files, which would hide the check.
+	mv -- "$STAGE_DIR/usr/lib/xfce4/panel/plugins/libdocklike.so" "$STAGE_DIR/usr/lib/xfce4/panel/plugins/other.so"
+	ln -s other.so "$STAGE_DIR/usr/lib/xfce4/panel/plugins/libdocklike.so"
+	run source_install_files
+	[ "$status" -eq 1 ]
+	[[ $output == *'not regular files'* ]]
 }
 
 # --- Conflicts and removal ---------------------------------------------------
