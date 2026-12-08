@@ -140,7 +140,8 @@ système et ne crée rien dans le dossier temporaire), messages
 d'erreur qui disent quoi faire. Les correctifs issus des relectures ajoutent
 des tests qui échouent sur l'ancien code (vérifié pour `e6c72fc`, `b336381`,
 `bd8318b`, `fe803c9`, `e65d897`, `78358da` et `324bb9b`), et chaque commit
-passe `make check` seul.
+passe `make check` seul depuis l'ajout du `Makefile` (les deux premiers
+commits de la réécriture n'en ont pas).
 
 ## 3. Infrastructure du dépôt
 
