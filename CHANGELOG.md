@@ -28,7 +28,7 @@ load it. The audit is in `docs/AUDIT-INITIAL.md`.
   `--verbose`, `--version`; documented exit codes.
 - Detection and removal of the files installed by 1.x.
 - 104 bats unit tests, a container integration test, and a CI matrix of
-  14 distribution images; `Makefile`; `docs/DESIGN.md`, `SECURITY.md`,
+  13 jobs on 10 distribution images; `Makefile`; `docs/DESIGN.md`, `SECURITY.md`,
   `CONTRIBUTING.md`.
 
 ### Changed

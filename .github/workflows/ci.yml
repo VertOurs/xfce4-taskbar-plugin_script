@@ -56,6 +56,8 @@ jobs:
       matrix:
         include:
           # expect: how the plugin must end up installed (tests/integration/run.sh).
+          # Not here: Mageia 9 (end of life, its media no longer answer on the
+          # image's mirror), Solus and aerynOS (no official container image).
           - { image: "debian:12", expect: source }
           - { image: "debian:13", expect: repo }
           - { image: "ubuntu:22.04", expect: source }
@@ -68,7 +70,6 @@ jobs:
           - { image: "fedora:45", expect: source, args: "--method source" }
           - { image: "opensuse/tumbleweed", expect: repo }
           - { image: "opensuse/leap:16.0", expect: repo }
-          - { image: "mageia:9", expect: source }
           - { image: "mageia:10", expect: repo }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

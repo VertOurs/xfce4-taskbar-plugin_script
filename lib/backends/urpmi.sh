@@ -14,6 +14,8 @@ readonly MLO_BASE_URL='https://repository.mageialinux-online.org'
 # official repositories do not. The plugin entered Mageia in cauldron
 # (12/2023), after Mageia 9 was released.
 readonly -a MLO_RELEASES=(9)
+# Mageia 9 support ended three months after the release of Mageia 10.
+readonly MLO_EOL_DATE='2026-09-30'
 
 # Media added by tp_install, removed again by tp_rollback.
 MLO_ADDED_MEDIA=()
@@ -131,7 +133,9 @@ tp_describe() {
 The plugin is not in the official Mageia ${OS_VERSION_ID} repositories. The community
 MLO repository (Mageia Linux Online) packages Xfce extras for this release.
 MLO is not run by Mageia: its packages get no review or quality control
-from the Mageia team. If you choose it, this medium is added to urpmi:
+from the Mageia team. Note that Mageia ${OS_VERSION_ID} reached its end of life on
+${MLO_EOL_DATE}: upgrading to Mageia 10, which packages the plugin, is the
+better fix. If you choose MLO, this medium is added to urpmi:
     $(_mlo_url)
 and removed again if it turns out not to provide the plugin.
 EOF

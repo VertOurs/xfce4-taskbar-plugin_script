@@ -34,7 +34,7 @@ pick the right path on any of them without reading this table.
 | openSUSE Leap 16.0 | Installs the openSUSE package | CI |
 | openSUSE Leap 15.6 | Installs the package from Backports if enabled, otherwise builds | Not tested |
 | Mageia 10 and later | Installs the Mageia package | CI |
-| Mageia 9 | Offers the community MLO repository, or builds 0.4.2 (default) | CI (build); MLO not tested |
+| Mageia 9 (end of life since 2026-09-30) | Offers the community MLO repository, or builds 0.4.2 (default); upgrading to Mageia 10 is better | Dry run only; MLO not tested |
 | Solus | Installs the Solus package | Unit tests only |
 | aerynOS | Stops with an explanation: aerynOS ships no Xfce | Unit tests only |
 | NixOS | Out of scope: use `xfce.xfce4-docklike-plugin` from nixpkgs | |
@@ -42,7 +42,8 @@ pick the right path on any of them without reading this table.
 "CI" means a job of [the CI matrix](.github/workflows/ci.yml) installs the
 plugin as root in a fresh container, checks that the panel can load it, runs
 the installer again (it must do nothing), uninstalls and checks that nothing
-is left. "Unit tests only" means the logic is tested with recorded or
+is left. "Dry run only" means the decision path was run against the real
+package manager, without installing. "Unit tests only" means the logic is tested with recorded or
 documented package-manager output, never on a real system.
 
 ## Quick start
@@ -108,7 +109,7 @@ When no package is available (or with `--method source`):
 
 1. Chooses the release: **0.5.1** (meson) when `libxfce4windowing` 4.19.4 or
    later is available, otherwise **0.4.2** (autotools, libwnck), the last
-   release that builds on Debian 12, Ubuntu 22.04/24.04 and Mageia 9.
+   release that builds on Debian 12 and Ubuntu 22.04/24.04 (and Mageia 9).
 2. Installs the build dependencies with your package manager, after showing
    them and asking.
 3. Fetches the release tag and **checks that it is the expected commit**;

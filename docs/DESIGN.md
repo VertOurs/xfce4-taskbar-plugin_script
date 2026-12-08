@@ -94,7 +94,7 @@ source build of a pinned release
 |---|---|---|---|
 | APT | PPA `ppa:xubuntu-dev/extras` | Ubuntu 22.04 and 24.04 (and derivatives with `UBUNTU_CODENAME` jammy or noble) | `add-apt-repository --remove`, automatic if the PPA does not provide the plugin |
 | pacman | AUR `xfce4-docklike-plugin-git` | always, but only reached when `[extra]` lacks the plugin | nothing to undo; the PKGBUILD is shown before building; refused as root |
-| urpmi | MLO (`repository.mageialinux-online.org`) | Mageia 9, x86_64 and i586 | media added are recorded (diff of `urpmq --list-media`) and removed if MLO does not provide the plugin |
+| urpmi | MLO (`repository.mageialinux-online.org`) | Mageia 9, x86_64 and i586 (Mageia 9 is end of life since 2026-09-30, which the description says) | media added are recorded (diff of `urpmq --list-media`) and removed if MLO does not provide the plugin |
 
 No COPR for Fedora: the plugin is in Fedora 43 and later, and a COPR would
 add a trust root for releases that are end-of-life anyway.
@@ -184,4 +184,4 @@ everyone whatever the caller's umask.
   shell functions or stub executables that print recorded output
   (`tests/unit/fixtures/`, where each file's origin is documented).
 - `make test-integration IMAGE=... EXPECT=repo|source|any`: the real thing,
-  as root in a throwaway container. CI runs it on 14 images.
+  as root in a throwaway container. CI runs it in 13 jobs on 10 images.
