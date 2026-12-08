@@ -48,7 +48,7 @@ apt_candidate() {
 @test "usage errors exit with 2" {
 	local args
 	for args in '--bogus' '--method' '--method=bogus' '--plugin-version 9.9' \
-		'--method repo --plugin-version 0.4.2' '--source-url' 'extra-argument'; do
+		'--method repo --plugin-version 0.4.2' '--source-url' 'extra-argument' '--yes=no'; do
 		# shellcheck disable=SC2086 # word splitting wanted
 		run bash "$INSTALLER" $args
 		if [[ $status -ne 2 ]]; then
@@ -56,6 +56,12 @@ apt_candidate() {
 			return 1
 		fi
 	done
+}
+
+@test "an option without a value refuses one" {
+	run bash "$INSTALLER" --yes=no
+	[ "$status" -eq 2 ]
+	[[ $output == *"option '--yes' takes no value"* ]]
 }
 
 @test "--opt=value is accepted like --opt value" {

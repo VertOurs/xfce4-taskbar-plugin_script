@@ -89,6 +89,10 @@ parse_args() {
 		if [[ $opt == --*=* ]]; then
 			value=${opt#*=}
 			opt=${opt%%=*}
+			case $opt in
+			--method | --plugin-version | --source-url) ;;
+			*) die "$EXIT_USAGE" "option '$opt' takes no value (see --help)" ;;
+			esac
 			set -- "$opt" "$value" "${@:2}"
 		fi
 		case $opt in
