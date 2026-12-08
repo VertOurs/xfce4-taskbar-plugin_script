@@ -36,8 +36,14 @@ pm_query() {
 	version_normalize "$version"
 }
 
+# pm_installed PKG : true when the package named PKG itself is installed.
+# "pacman -Q NAME" also succeeds for a name an installed package only
+# provides (xfce4-docklike-plugin-git provides xfce4-docklike-plugin), while
+# "pacman -R" needs the real name: compare the name pacman prints.
 pm_installed() {
-	pacman -Q "$1" >/dev/null 2>&1
+	local name
+	name=$(pacman -Qq -- "$1" 2>/dev/null) || return 1
+	[[ $name == "$1" ]]
 }
 
 pm_owns() {
@@ -51,9 +57,18 @@ pm_install() {
 }
 
 pm_remove() {
-	local -a flags=()
+	local -a flags=() packages=()
+	local p
 	((ASSUME_YES)) && flags+=(--noconfirm)
-	run_root pacman -R "${flags[@]}" "$@"
+	for p in "$@"; do
+		packages+=("$p")
+		# makepkg also installs the "-debug" split package when debug
+		# packages are enabled, as they are by default on Arch.
+		if pm_installed "$p-debug"; then
+			packages+=("$p-debug")
+		fi
+	done
+	run_root pacman -R "${flags[@]}" "${packages[@]}"
 }
 
 pm_windowing_version() {

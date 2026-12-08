@@ -164,11 +164,34 @@ readonly THIRD_PARTY_INTERFACE=(tp_describe tp_install tp_rollback tp_removal_hi
 	run ! pm_query xfce4-docklike-plugin
 }
 
-@test "pacman: the AUR package counts as an installed plugin" {
+# pacman -Q resolves names that are only provided, as the real pacman does:
+# the AUR package provides xfce4-docklike-plugin.
+pacman_with_aur_package() {
+	pacman() {
+		case ${*: -1} in
+		xfce4-docklike-plugin | xfce4-docklike-plugin-git) echo xfce4-docklike-plugin-git ;;
+		xfce4-docklike-plugin-git-debug) echo xfce4-docklike-plugin-git-debug ;;
+		*) return 1 ;;
+		esac
+	}
+}
+
+@test "pacman: the AUR package counts as an installed plugin, under its real name" {
 	load_installer pacman
-	pacman() { [[ $1 == -Q && $2 == xfce4-docklike-plugin-git ]]; }
+	pacman_with_aur_package
 	plugin_installed_package
 	[ "$INSTALLED_PACKAGE" = xfce4-docklike-plugin-git ]
+}
+
+@test "pacman: removing a package also removes its -debug package" {
+	load_installer pacman
+	pacman_with_aur_package
+	DRY_RUN=1
+	run pm_remove xfce4-docklike-plugin-git
+	[[ $output == *'pacman -R xfce4-docklike-plugin-git xfce4-docklike-plugin-git-debug'* ]]
+	pacman() { [[ ${*: -1} == xfce4-docklike-plugin ]] && echo xfce4-docklike-plugin; }
+	run pm_remove xfce4-docklike-plugin
+	[[ $output == *'pacman -R xfce4-docklike-plugin'* && $output != *debug* ]]
 }
 
 @test "pacman: databases are never synchronised alone (no pacman -Sy)" {
