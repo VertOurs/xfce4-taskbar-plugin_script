@@ -1,8 +1,17 @@
 # État du projet : xfce4-docklike-installer
 
-Dernière synchro : 08/12/2026 (réécriture complète, relecture externe et
-correctifs).
-Branche de travail : `claude/repo-audit-refactor-wi8m52` (pas de PR ouverte).
+Dernière synchro : 08/12/2026 (version 2.0.0 publiée, passage en
+maintenance).
+Branche de travail : `claude/repo-audit-refactor-wi8m52`, PR #1 ouverte
+vers `main` ; tag `v2.0.0` posé sur la tête de la PR.
+
+## Statut
+
+**Maintenance.** L'installateur est complet et passe ses tests
+d'installation automatiques sur 10 versions de distributions. Il n'est plus
+développé activement : le mainteneur ne l'utilise pas en ce moment. Aucun
+test manuel sur une vraie installation n'est prévu, par choix (pas d'usage
+actuel) ; c'est écrit dans le README et dans `REVIEW.md`.
 
 ## Ce qui a été fait
 
@@ -14,21 +23,25 @@ Branche de travail : `claude/repo-audit-refactor-wi8m52` (pas de PR ouverte).
   - ordre de décision : dépôts officiels, puis source tierce au choix
     (AUR, MLO, PPA), puis compilation d'une version épinglée (commit vérifié) ;
   - `script.sh` conservé comme simple redirection dépréciée.
-- Durcissement après deux relectures indépendantes :
+- Durcissement après deux relectures indépendantes (agents sans contexte) :
   - compilation : seuls les fichiers du greffon sont installés, en fichiers
-    ordinaires, sans bit setuid ni écriture pour les autres ; préfixe limité
-    à `/usr` et `/usr/local` ; environnement de compilation nettoyé ; commit
-    vérifié avant extraction ; état « incomplete » en cas d'interruption ;
-  - une requête de dépôt en échec arrête l'installateur au lieu de
-    compiler (APT, DNF, zypper) ;
-  - options plus lues depuis l'environnement ; retours arrière PPA et MLO
-    plus sûrs ; désinstallation AUR corrigée.
-- Tests : 135 tests unitaires bats, harnais d'intégration en conteneur
+    ordinaires, sans bit setuid ni écriture pour les autres ; listes
+    vérifiées gardées en mémoire ; préfixe limité à `/usr` et `/usr/local` ;
+    environnement de compilation nettoyé ; commit vérifié avant extraction ;
+    état « incomplete » en cas d'interruption ;
+  - une requête de dépôt en échec arrête l'installateur (APT, DNF, zypper) ;
+    un rafraîchissement en échec aussi, avec la piste `--no-refresh` ;
+  - options plus lues depuis l'environnement ; `DOCKLIKE_SOURCE_URL`
+    vérifiée dès le départ ; retours arrière PPA et MLO plus sûrs ;
+    désinstallation AUR corrigée.
+- Tests : 140 tests unitaires bats, harnais d'intégration en conteneur
   (root ou utilisateur avec `sudo`), CI de 16 jobs sur 10 images, plus un
   passage hebdomadaire ; Dependabot.
-- Docs : README, `docs/DESIGN.md`, `SECURITY.md`, `CONTRIBUTING.md`,
-  CHANGELOG.
-- Relecture externe finale : `REVIEW.md` à la racine (en français).
+- Docs : README réécrit pour la maintenance (qui en a besoin, ce qui est
+  testé et ce qui ne l'est pas), `docs/DESIGN.md`, `SECURITY.md` (limites
+  connues en anglais), `CONTRIBUTING.md`, CHANGELOG daté.
+- `REVIEW.md` : auto-revue critique (en français), avec les constats des
+  deux relectures, leurs statuts et la décision pour la maintenance.
 
 ## Vérifié pour de vrai
 
@@ -41,25 +54,26 @@ Branche de travail : `claude/repo-audit-refactor-wi8m52` (pas de PR ouverte).
 - Commits épinglés 0.5.1 et 0.4.2 : identiques sur GitLab Xfce (via CI) et
   sur le miroir GitHub.
 - `apt-get update --error-on=any` : existe et échoue bien sur APT 2.4 et 2.6.
+- openSUSE Leap 15.6 : fin de vie le 30/04/2026 (annonce openSUSE).
 
-## Reste à tester (non vérifié)
+## Non testé (assumé pour la maintenance)
 
-- MLO sur Mageia 9 : jamais exécuté pour de vrai (miroirs Mageia 9 retirés,
-  fin de vie le 30/09/2026).
-- PPA `xubuntu-dev/extras` : installation réelle et retrait non testés.
-- Linux Mint réel (fichier os-release écrit à la main).
-- Solus et aerynOS : jamais exécutés sur un vrai système.
-- RHEL et dérivées avec EPEL.
+- Aucune vraie installation de bureau (choix du mainteneur).
+- MLO sur Mageia 9 (miroirs retirés, fin de vie le 30/09/2026).
+- PPA `xubuntu-dev/extras` : installation réelle et retrait.
+- Linux Mint réel (fichier os-release écrit à la main, Mint 22 seulement).
+- Solus et aerynOS sur un vrai système.
+- RHEL et dérivées avec EPEL ; openSUSE Leap 15.6.
 - `--uninstall --yes` et les paquets qui dépendraient du greffon.
 
 ## Prochaines étapes
 
-1. Lire `REVIEW.md` : les points « ouvert » sont classés par gravité.
-2. Priorités avant fusion : tests avec les vraies options shell et tests du
-   nettoyage 1.x (Q6, Q7), copie de l'archive dans un dossier root (S9),
-   images CI épinglées et job bash 4.4 (I2, I3).
-3. Ouvrir une PR vers `main` quand la CI est verte, puis taguer `v2.0.0`
-   (et dater le CHANGELOG).
-4. Tester à la main : Mageia 9 avec MLO (ou l'abandonner), Linux Mint 22,
-   une Solus.
-5. Décider si ce dossier `claude/` reste dans le dépôt public.
+1. Fusionner la PR #1 dans `main` (commit de fusion, pour garder le tag
+   `v2.0.0` dans l'historique de `main`).
+2. Réglages du dépôt (propriétaire) : description et sujets, signalement
+   privé des vulnérabilités, release GitHub à partir du tag si souhaité.
+3. Surveiller l'exécution hebdomadaire de la CI ; GitHub la met en pause
+   après 60 jours sans activité (relance depuis l'onglet Actions).
+4. Si une distribution casse et que personne ne corrige : archiver le dépôt.
+5. Si le projet repart : suivre l'ordre de « Décision pour la maintenance »
+   dans `REVIEW.md` (tests Q6 et Q7 d'abord).
