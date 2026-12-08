@@ -65,10 +65,14 @@ Other measures:
 - The checked file lists are kept in memory, never re-read from the work
   directory, and the state files are written by root: what the build left
   behind cannot change the list of files copied or deleted as root.
-- The build runs without the caller's `CFLAGS`, `LDFLAGS`, `CC`,
-  `PKG_CONFIG_*`, `LD_*` and similar variables: what is installed for every
-  user does not depend on one user's environment (an rpath into a home
-  directory, a private Xfce).
+- The build runs without these variables of the caller's environment:
+  `CC`, `CXX`, `CPP`, `CFLAGS`, `CPPFLAGS`, `CXXFLAGS`, `LDFLAGS`, `LIBS`,
+  `PKG_CONFIG_PATH`, `PKG_CONFIG_LIBDIR`, `PKG_CONFIG_SYSROOT_DIR`,
+  `LD_LIBRARY_PATH`, `LD_RUN_PATH`, `LD_PRELOAD` and `ACLOCAL_PATH`
+  (`BUILD_ENV_UNSET` in `lib/source.sh`). What is installed for every user
+  then does not depend on one user's settings (an rpath into a home
+  directory, a private Xfce). This is about mistakes, not attacks: other
+  variables still pass through.
 - **Crash safety.** Before the first file is removed or copied, the state
   file records the run as incomplete, with the union of the old and new
   file lists. An interrupted run is therefore never mistaken for a finished
@@ -99,8 +103,8 @@ Other measures:
   this is weaker than a SHA-256 checksum of a release tarball.
 - **The AUR package is unpinned.** `xfce4-docklike-plugin-git` builds the
   latest upstream development code, whatever it is at that moment. It is
-  only reached when Arch's `[extra]` does not have the plugin, and only if
-  you choose it. Listing the package's files is not a review: you still
+  only offered when Arch's `[extra]` does not have the plugin (or when you
+  force it with `--method third-party`), and only used if you choose it. Listing the package's files is not a review: you still
   have to read them, and with `--yes` or an AUR helper the installer shows
   nothing itself.
 - **The state directory is trusted.** `/var/lib/xfce4-docklike-installer`

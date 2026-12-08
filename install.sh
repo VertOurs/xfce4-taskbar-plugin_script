@@ -54,7 +54,8 @@ Options:
       --source-url URL    git URL to fetch the release from (default: upstream
                           GitLab); the pinned commit is verified in all cases;
                           implies --method source
-      --uninstall         remove the plugin (package or source build)
+      --uninstall         remove the plugin (package or source build) and
+                          the files left by version 1.x
   -n, --dry-run           show what would be done, change nothing
   -y, --yes               do not ask questions: take the default answers
                           (a source build rather than a third-party source)
@@ -69,7 +70,8 @@ Supported: Debian, Ubuntu and derivatives; Arch and derivatives; Fedora and
 RHEL rebuilds; openSUSE; Mageia; Solus; aerynOS (detected, has no Xfce).
 
 Exit status: 0 success, 1 error, 2 usage error, 3 unsupported system,
-4 aborted, 5 conflicting files.
+4 aborted, 5 conflict (files in the way, or the plugin installed another
+way), 130 or 143 interrupted.
 EOF
 }
 

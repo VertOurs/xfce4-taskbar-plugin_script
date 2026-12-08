@@ -92,7 +92,7 @@ pm_third_party() {
 pm_not_found_hint() {
 	case " $OS_ID $OS_ID_LIKE " in
 	*" rhel "* | *" centos "* | *" rocky "* | *" almalinux "*)
-		printf '%s\n' "On RHEL and its rebuilds, Xfce packages come from EPEL: enable it (dnf install epel-release) and try again."
+		printf '%s\n' "On RHEL and its rebuilds, Xfce packages come from EPEL, which also needs the CRB repository: enable both (https://docs.fedoraproject.org/en-US/epel/getting-started/) and try again."
 		;;
 	esac
 }

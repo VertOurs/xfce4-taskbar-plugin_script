@@ -10,8 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 A rewrite. Version 1.0.0 no longer worked (upstream dropped `autogen.sh` in
 0.5.1) and installed the plugin where the Debian and Ubuntu panels could not
-load it. The audit is in `docs/AUDIT-INITIAL.md`, the critical review of this
-version, with the points it leaves open, in `REVIEW.md`.
+load it. The audit is in `docs/AUDIT-INITIAL.md`, the critical self-review of
+this version, with the points it leaves open, in `REVIEW.md`.
 
 With this release the project enters maintenance mode: it is
 feature-complete and tested by CI on 10 distribution releases, but it is

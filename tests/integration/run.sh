@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # End-to-end test, meant to run as root inside a disposable container:
-# install the plugin with install.sh, check that the panel can load it,
-# check that a second run is a no-op, uninstall, check that it is gone.
+# install the plugin with install.sh, check that the module sits in the
+# panel's plugin directory and that its libraries resolve, check that a
+# second run detects the installation, uninstall, check that it is gone.
 #
 # Usage: tests/integration/run.sh EXPECTED_METHOD [install.sh options...]
 #   EXPECTED_METHOD: repo (a package must end up installed), source (a
@@ -50,13 +51,25 @@ retry() {
 	return 1
 }
 
+# os_ids : " ID ID_LIKE " from /etc/os-release, parsed (never sourced).
+os_ids() {
+	local key value id='' like=''
+	while IFS="=" read -r key value || [[ -n $key ]]; do
+		value=${value#[\"\']}
+		value=${value%[\"\']}
+		case $key in
+		ID) id=$value ;;
+		ID_LIKE) like=$value ;;
+		esac
+	done </etc/os-release
+	printf ' %s %s ' "$id" "$like"
+}
+
 # Turn a minimal container into something closer to an Xfce desktop: the
 # tools every desktop has, and xfce4-panel itself so that the test can check
 # that the plugin lands where the panel loads plugins from.
 prepare_container() {
-	# shellcheck source=/dev/null
-	. /etc/os-release
-	case " $ID ${ID_LIKE:-} " in
+	case "$(os_ids)" in
 	*" debian "* | *" ubuntu "*)
 		retry apt-get update
 		DEBIAN_FRONTEND=noninteractive retry apt-get install -y --no-install-recommends xfce4-panel
@@ -99,7 +112,7 @@ add_test_user() {
 }
 
 install_packages() {
-	case " $ID ${ID_LIKE:-} " in
+	case "$(os_ids)" in
 	*" debian "* | *" ubuntu "*) DEBIAN_FRONTEND=noninteractive retry apt-get install -y --no-install-recommends "$@" ;;
 	*" arch "*) retry pacman -S --noconfirm --needed "$@" ;;
 	*" mageia "*) retry urpmi --auto "$@" ;;

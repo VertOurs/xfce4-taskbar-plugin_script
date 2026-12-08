@@ -16,7 +16,7 @@ distribution expects it:
    installed where the panel actually loads plugins, and removable cleanly.
 
 It never builds what your package manager can provide, unless you ask for
-it with `--method source`.
+it (`--method source`, `--plugin-version` or `--source-url`).
 
 **Do you need it?** If your distribution packages the plugin (Debian 13,
 Ubuntu 25.04 and later, Arch, Fedora, openSUSE Tumbleweed and Leap 16.0,
@@ -33,7 +33,7 @@ from version 1.x.
 
 **Maintenance mode.** The installer is feature-complete and passes its
 automated installation tests on 10 distribution releases. It is not under
-active development: the maintainer does not use it at the moment.
+active development, because the maintainer does not use it at the moment.
 
 What that means in practice:
 
@@ -42,8 +42,8 @@ What that means in practice:
   that the module sits in the panel's own plugin directory and that its
   libraries resolve, runs the installer a second time (it must detect the
   existing installation), uninstalls it and checks that nothing is left.
-  Nobody has tried it on a real desktop installation: the maintainer has no
-  use for it at the moment, so no such testing is planned. The table below
+  Nobody has tried it on a real desktop installation, and for the same
+  reason no such testing is planned. The table below
   says what the support of each distribution rests on.
 - **The weekly CI run may be paused.** The same tests also run every week,
   to notice when a distribution changes. GitHub disables scheduled
@@ -73,7 +73,7 @@ What that means in practice:
 | Mageia 9 (end of life since 2026-09-30) | Offers the community MLO repository, or builds 0.4.2 (default); upgrading to Mageia 10 is the better fix | Dry run only; MLO never run |
 | Solus | Installs the Solus package | Unit tests only |
 | aerynOS | Stops with an explanation: aerynOS ships no Xfce | Unit tests only |
-| NixOS | Out of scope: use `xfce.xfce4-docklike-plugin` from nixpkgs | |
+| NixOS | Out of scope: use `xfce.xfce4-docklike-plugin` from nixpkgs | Unit tests only |
 
 - **CI:** a job of [the CI matrix](.github/workflows/ci.yml) runs the whole
   cycle described above in a fresh container.
@@ -176,7 +176,7 @@ When no package is available (or with `--method source`):
    The record is marked "incomplete" before the first file is touched, so
    an interrupted run is detected and finished by the next one.
 
-Running it again does nothing, unless the installed module has gone
+Running it again installs nothing, unless the installed module has gone
 missing (then it rebuilds). `--force` or another `--plugin-version`
 rebuilds and removes the files the new build no longer installs. If your
 distribution starts packaging the plugin later, the next run offers to
@@ -235,7 +235,11 @@ project, which installed the plugin where the panel could not load it.
   package: fix the repositories, or pass `--method source` on purpose.
   Only APT, DNF and zypper report such failures; with the other package
   managers, a failed query reads as "not available".
-- **On RHEL, Alma or Rocky.** Xfce comes from EPEL: `sudo dnf install epel-release`.
+- **On RHEL, AlmaLinux or Rocky Linux.** Xfce comes from EPEL, which also
+  needs the CRB repository: follow
+  [EPEL's instructions](https://docs.fedoraproject.org/en-US/epel/getting-started/)
+  (on AlmaLinux 9, for example: `sudo dnf config-manager --set-enabled crb`,
+  then `sudo dnf install epel-release`).
 
 Reporting a problem: open an issue with the output of
 `./install.sh --dry-run --verbose` and the content of `/etc/os-release`.
@@ -245,7 +249,8 @@ Reporting a problem: open an issue with the output of
 It follows current practice for a tool that changes the system with root
 privileges:
 
-- ShellCheck and shfmt clean, `set -Eeuo pipefail` with its pitfalls handled;
+- ShellCheck and shfmt clean, strict mode (`set -Eeuo pipefail`,
+  `inherit_errexit`);
 - unit tests (bats) and container integration tests, as root and as a
   regular user with `sudo`;
 - upstream sources pinned by commit and verified before they are used;
@@ -253,9 +258,8 @@ privileges:
   files runs as root;
 - a dry-run mode that prints every command that would change the system;
 - CI with read-only permissions, actions pinned by commit, Dependabot;
-- a documented trust model ([SECURITY.md](SECURITY.md)), design notes
-  ([docs/DESIGN.md](docs/DESIGN.md)) and a critical review of version 2.0.0
-  with the points it leaves open ([REVIEW.md](REVIEW.md), in French).
+- a documented trust model, design notes and a critical review, with the
+  points it leaves open (see below).
 
 ## Development
 
@@ -271,9 +275,13 @@ make test-integration IMAGE=ubuntu:24.04 EXPECT=source AS_USER=1   # same, as a 
 - [docs/DESIGN.md](docs/DESIGN.md): how the installer is organised and why.
 - [SECURITY.md](SECURITY.md): trust model, hardening, known limits.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version.
-- [docs/AUDIT-INITIAL.md](docs/AUDIT-INITIAL.md) and [REVIEW.md](REVIEW.md)
-  (in French): the audit of version 1.0.0, which no longer worked, and the
-  critical review of version 2.0.0, with the points it leaves open.
+- [docs/AUDIT-INITIAL.md](docs/AUDIT-INITIAL.md) (in French): the audit of
+  version 1.0.0, which no longer worked.
+- [REVIEW.md](REVIEW.md) (in French): a critical self-review of version
+  2.0.0, written by the AI assistant that rewrote the code and checked by
+  two separate reviews that only had the code; it lists the points left
+  open.
+- `claude/`: the maintainer's working notes (in French).
 
 `script.sh`, the 1.x entry point, still works: it prints a warning and runs
 `install.sh` with the same options.

@@ -1,7 +1,7 @@
 # Contributing
 
-The project is in maintenance mode (see the README): it works and is not
-under active development. Bug reports, fixes, and updates for distributions
+The project is in maintenance mode (see the README): it passes its
+automated tests and is not under active development. Bug reports, fixes, and updates for distributions
 that change are welcome and are reviewed on a best-effort basis. New
 features are unlikely to be accepted unless they are small and come with
 tests. Please keep changes small and focused.
@@ -53,8 +53,8 @@ pauses that weekly run after 60 days without activity in the repository).
   `tests/unit/fixtures/`, and `tests/unit/fixtures/README.md` says where it
   comes from.
 - User-facing messages: plain English, say what happened and what to do.
-- Commit messages: [Conventional Commits](https://www.conventionalcommits.org/)
-  (`feat:`, `fix:`, `docs:`, `test:`, `ci:`...), imperative mood.
+- Commit messages: a short subject in the imperative mood, optionally with
+  a prefix such as `fix:`, `docs:`, `test:` or `ci:`; the body says why.
 
 ## Adding a distribution
 

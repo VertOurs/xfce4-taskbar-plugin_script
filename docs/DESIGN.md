@@ -93,7 +93,7 @@ source build of a pinned release
 | Backend | Source | Offered when | Undo |
 |---|---|---|---|
 | APT | PPA `ppa:xubuntu-dev/extras` | Ubuntu 22.04 and 24.04 (and derivatives with `UBUNTU_CODENAME` jammy or noble) | `add-apt-repository --remove`, automatic if the PPA does not provide the plugin |
-| pacman | AUR `xfce4-docklike-plugin-git` | always, but only reached when `[extra]` lacks the plugin | nothing to undo; without a helper and without `--yes`, the PKGBUILD is shown and the package's files listed before building; refused as root |
+| pacman | AUR `xfce4-docklike-plugin-git` | in auto mode, only when `[extra]` lacks the plugin; always with `--method third-party` | nothing to undo; without a helper and without `--yes`, the PKGBUILD is shown and the package's files listed before building; refused as root |
 | urpmi | MLO (`repository.mageialinux-online.org`) | Mageia 9, x86_64 and i586 (Mageia 9 is end of life since 2026-09-30, which the description says) | media added are recorded (diff of `urpmq --list-media`) and removed if MLO does not provide the plugin |
 
 No COPR for Fedora: the plugin is in Fedora 43 and later, and a COPR would
@@ -216,8 +216,8 @@ everyone whatever the caller's umask.
 - `run_cmd` is not called `run`: bats defines `run`, and the tests source
   the library.
 - Options are set by `install.sh` only, never read from the environment
-  (`DOCKLIKE_SOURCE_URL` aside), so that an exported `DRY_RUN=0` cannot
-  surprise anyone.
+  (`DOCKLIKE_SOURCE_URL` and the test-only `DOCKLIKE_OS_RELEASE_FILE`
+  aside), so that an exported `DRY_RUN=0` cannot surprise anyone.
 - Package-manager output is read with `LC_ALL=C`.
 - Prompts read from `/dev/tty` (`PROMPT_IN`), so that piping the script
   does not feed answers by accident; tests point them at files.
