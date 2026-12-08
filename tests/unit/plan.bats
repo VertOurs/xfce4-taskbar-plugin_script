@@ -103,6 +103,23 @@ setup() {
 	[ ! -s "$CALLS" ]
 }
 
+@test "an installed AUR package is not said to follow system upgrades" {
+	plugin_installed_package() { INSTALLED_PACKAGE=xfce4-docklike-plugin-git; }
+	run do_install
+	[ "$status" -eq 0 ]
+	[[ $output == *'System upgrades do not update it'* ]]
+	[[ $output != *'updated with the rest of the system'* ]]
+}
+
+@test "a failed metadata refresh stops before anything is installed" {
+	REPO_VERSION=0.5.1
+	pm_refresh() { return 1; }
+	run do_install
+	[ "$status" -eq 1 ]
+	[[ $output == *'could not refresh the package metadata'* ]]
+	[ ! -s "$CALLS" ]
+}
+
 @test "--method source refuses to build over an installed package (exit 5)" {
 	INSTALLED=xfce4-docklike-plugin METHOD=source
 	run do_install

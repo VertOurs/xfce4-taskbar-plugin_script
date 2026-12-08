@@ -201,6 +201,8 @@ on_error() {
 
 main() {
 	parse_args "$@"
+	# DOCKLIKE_SOURCE_URL bypasses parse_args: check it before it is printed.
+	source_url_check "$SOURCE_URL"
 	# Installed files must be world-readable whatever the caller's umask.
 	umask 022
 	trap 'on_error $? "$BASH_COMMAND" "${BASH_SOURCE[0]##*/}" "$LINENO"' ERR

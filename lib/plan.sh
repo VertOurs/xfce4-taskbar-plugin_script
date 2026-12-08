@@ -192,7 +192,12 @@ do_install() {
 			die "$EXIT_CONFLICT" "$INSTALLED_PACKAGE is installed as a package: remove it (--uninstall) before building from source"
 		fi
 		log_info "$INSTALLED_PACKAGE is already installed by your package manager. Nothing to do."
-		log_info "It is updated with the rest of the system; use --uninstall to remove it."
+		if [[ $INSTALLED_PACKAGE == "$PLUGIN_PACKAGE" ]]; then
+			log_info "It is updated with the rest of the system; use --uninstall to remove it."
+		else
+			# The AUR package: a system upgrade does not rebuild it.
+			log_info "System upgrades do not update it: rebuild it with your AUR helper (or makepkg) for a newer version; use --uninstall to remove it."
+		fi
 		return 0
 	fi
 
@@ -208,8 +213,8 @@ do_install() {
 	fi
 
 	setup_privileges
-	if ((!NO_REFRESH)); then
-		pm_refresh
+	if ((!NO_REFRESH)) && ! pm_refresh; then
+		die "could not refresh the package metadata (see the errors above). Fix or disable the failing repository, or run again with --no-refresh."
 	fi
 
 	_handle_existing_source_build

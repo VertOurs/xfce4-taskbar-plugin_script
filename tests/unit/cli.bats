@@ -152,6 +152,15 @@ apt_candidate() {
 	[[ $output == *"urpmi gcc gcc-c++"*'pkgconfig\(libxfce4panel-2.0\)'* ]]
 }
 
+@test "a source URL with credentials in the environment is refused before any output" {
+	fixture_os ubuntu-26.04
+	fake_apt
+	DOCKLIKE_SOURCE_URL=https://user:secret@example.org/repo.git run bash "$INSTALLER" --dry-run
+	[ "$status" -eq 2 ]
+	[[ $output != *'Plan:'* ]]
+	[[ $output != *'secret'* ]]
+}
+
 @test "uninstall dry run with nothing installed" {
 	fixture_os ubuntu-26.04
 	fake_apt
