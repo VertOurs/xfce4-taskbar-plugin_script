@@ -119,14 +119,25 @@ _legacy_files() {
 }
 
 # _handle_existing_source_build : deal with a previous source build. Sets
-# INSTALL_DONE=1 when nothing more has to be done. It never returns non-zero,
-# so that it is not called from a condition, where 'set -e' would be ignored
-# for everything it runs.
+# INSTALL_DONE=1 when nothing more has to be done, REBUILD_SOURCE=1 when the
+# source build must be redone (whatever the repositories offer). It never
+# returns non-zero, so that it is not called from a condition, where 'set -e'
+# would be ignored for everything it runs.
 INSTALL_DONE=0
+REBUILD_SOURCE=0
 _handle_existing_source_build() {
 	local installed version
 	source_is_installed || return 0
 	installed=$(source_state_get version) || installed='unknown'
+
+	if ! source_is_complete; then
+		if [[ $METHOD == repo || $METHOD == third-party ]]; then
+			die "$EXIT_CONFLICT" "an interrupted source build of release $installed is present: remove it first with --uninstall"
+		fi
+		log_warn "the source build of release $installed was interrupted: building again."
+		REBUILD_SOURCE=1
+		return 0
+	fi
 
 	if [[ $METHOD == auto ]] && version=$(pm_query "$PLUGIN_PACKAGE"); then
 		log_info "Release $installed is installed from source, and $PLUGIN_PACKAGE $version is now available from your repositories."
@@ -143,6 +154,7 @@ _handle_existing_source_build() {
 	fi
 	if ((FORCE)) || [[ -n $PLUGIN_VERSION && $PLUGIN_VERSION != "$installed" ]]; then
 		log_info "Rebuilding over the source build of release $installed."
+		REBUILD_SOURCE=1
 		return 0
 	fi
 	log_info "Release $installed is already installed from source (manifest: $STATE_DIR/manifest.txt). Nothing to do."
@@ -183,7 +195,11 @@ do_install() {
 		return 0
 	fi
 
-	plan_resolve_method
+	if ((REBUILD_SOURCE)); then
+		PLAN_METHOD=source
+	else
+		plan_resolve_method
+	fi
 	case $PLAN_METHOD in
 	repo)
 		pm_install "$PLUGIN_PACKAGE"

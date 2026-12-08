@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Source builds: release selection, integrity check, manifest handling.
-# Everything happens below BATS_TEST_TMPDIR; nothing runs as root.
+# Source builds: release selection, integrity check, confinement of the
+# installed files, manifest and state handling. Installed paths are
+# relative to INSTALL_ROOT, a temporary directory; nothing runs as root.
 
 setup() {
 	load test_helper
@@ -10,8 +11,10 @@ setup() {
 	ROOT_CMD=()
 	export TMPDIR=$BATS_TEST_TMPDIR
 	STATE_DIR="$BATS_TEST_TMPDIR/state"
-	ROOT="$BATS_TEST_TMPDIR/root"
-	mkdir -p -- "$ROOT/usr/lib" "$ROOT/usr/share"
+	INSTALL_ROOT="$BATS_TEST_TMPDIR/root"
+	INSTALL_PREFIX=/usr INSTALL_LIBDIR=/usr/lib
+	WORK_DIR="$BATS_TEST_TMPDIR/work" STAGE_DIR="$BATS_TEST_TMPDIR/stage"
+	mkdir -p -- "$INSTALL_ROOT/usr/lib" "$INSTALL_ROOT/usr/share" "$WORK_DIR" "$STAGE_DIR"
 	WINDOWING=''
 	pm_windowing_version() {
 		[[ -n $WINDOWING ]] || return 1
@@ -19,14 +22,34 @@ setup() {
 	}
 }
 
-# write_state VERSION PATH... : pretend a source build installed PATHs.
+# write_state STATE VERSION PATH... : pretend a source build installed PATHs.
 write_state() {
-	local version=$1
-	shift
+	local state=$1 version=$2
+	shift 2
 	mkdir -p -- "$STATE_DIR"
 	printf '%s\n' "$@" >"$STATE_DIR/manifest.txt"
-	printf '%s\n' "version=$version" "prefix=$ROOT/usr" >"$STATE_DIR/install-info"
+	printf '%s\n' "state=$state" "version=$version" prefix=/usr >"$STATE_DIR/install-info"
 }
+
+# installed PATH... : create files below INSTALL_ROOT.
+installed() {
+	local path
+	for path in "$@"; do
+		mkdir -p -- "$(dirname -- "$INSTALL_ROOT$path")"
+		: >"$INSTALL_ROOT$path"
+	done
+}
+
+# staged PATH... : create files in the stage.
+staged() {
+	local path
+	for path in "$@"; do
+		mkdir -p -- "$(dirname -- "$STAGE_DIR$path")"
+		printf 'content of %s\n' "$path" >"$STAGE_DIR$path"
+	done
+}
+
+# --- Releases ----------------------------------------------------------------
 
 @test "the supported releases are pinned to full commit ids" {
 	[ "$(source_supported_versions)" = '0.5.1 0.4.2' ]
@@ -77,31 +100,70 @@ write_state() {
 	[ "$SRC_VERSION" = 0.5.1 ]
 }
 
-@test "the fetched tag must point to the pinned commit" {
+# --- Fetch -------------------------------------------------------------------
+
+@test "the fetched tag must point to the pinned commit, checked before checkout" {
 	local repo="$BATS_TEST_TMPDIR/upstream" commit
 	local -a id=(-c user.name=test -c user.email=test@example.invalid)
 	git init --quiet "$repo"
-	git -C "$repo" "${id[@]}" commit --quiet --allow-empty -m 'release'
+	echo code >"$repo/marker"
+	git -C "$repo" add marker
+	git -C "$repo" "${id[@]}" commit --quiet -m 'release'
 	git -C "$repo" "${id[@]}" tag -a -m 'annotated tag' xfce4-docklike-plugin-0.4.2
 	commit=$(git -C "$repo" rev-parse HEAD)
 	SOURCE_URL="file://$repo" SRC_VERSION=0.4.2
+	WORK_DIR=''
 
 	SRC_COMMIT=$commit
 	run source_fetch
 	[ "$status" -eq 0 ]
 	[[ $output == *"Verified xfce4-docklike-plugin-0.4.2 (commit $commit)"* ]]
 
-	WORK_DIR='' SRC_COMMIT=0123456789abcdef0123456789abcdef01234567
+	SRC_COMMIT=0123456789abcdef0123456789abcdef01234567
 	run source_fetch
 	[ "$status" -eq 1 ]
 	[[ $output == *'integrity check failed'* ]]
+	# Only the verified fetch has a work tree: the refused one wrote nothing.
+	run find "$TMPDIR" -path '*/src/marker'
+	[ "${#lines[@]}" -eq 1 ]
 }
 
+@test "source URLs with credentials are refused (exit 2)" {
+	source_url_check https://gitlab.xfce.org/panel-plugins/xfce4-docklike-plugin.git
+	source_url_check file:///srv/mirror.git
+	run source_url_check https://user:token@example.org/repo.git
+	[ "$status" -eq 2 ]
+}
+
+# --- Install locations -------------------------------------------------------
+
+@test "install locations come from the system's pkg-config file only" {
+	stub_command pkg-config '
+		[[ -n ${PKG_CONFIG_PATH:-} ]] && { echo /home/someone/.local; exit 0; }
+		case $1 in
+		--variable=prefix) echo /usr ;;
+		--variable=libdir) echo /usr/lib/x86_64-linux-gnu ;;
+		esac'
+	PKG_CONFIG_PATH=/home/someone/.local/lib/pkgconfig source_detect_paths
+	[ "$INSTALL_PREFIX" = /usr ]
+	[ "$INSTALL_LIBDIR" = /usr/lib/x86_64-linux-gnu ]
+}
+
+@test "a panel outside /usr and /usr/local is refused (exit 3)" {
+	stub_command pkg-config '
+		case $1 in
+		--variable=prefix) echo /opt/xfce ;;
+		--variable=libdir) echo /opt/xfce/lib ;;
+		esac'
+	run source_detect_paths
+	[ "$status" -eq 3 ]
+	[[ $output == *'only install into /usr /usr/local'* ]]
+}
+
+# --- Manifest and confinement ------------------------------------------------
+
 @test "the manifest lists files and symlinks of the stage, not directories" {
-	WORK_DIR="$BATS_TEST_TMPDIR/work" STAGE_DIR="$BATS_TEST_TMPDIR/stage"
-	mkdir -p -- "$WORK_DIR" "$STAGE_DIR/usr/lib/xfce4/panel/plugins" "$STAGE_DIR/usr/share/locale/fr/LC_MESSAGES"
-	touch "$STAGE_DIR/usr/lib/xfce4/panel/plugins/libdocklike.so" \
-		"$STAGE_DIR/usr/share/locale/fr/LC_MESSAGES/xfce4-docklike-plugin.mo"
+	staged /usr/lib/xfce4/panel/plugins/libdocklike.so /usr/share/locale/fr/LC_MESSAGES/xfce4-docklike-plugin.mo
 	ln -s libdocklike.so "$STAGE_DIR/usr/lib/xfce4/panel/plugins/libdocklike.so.0"
 	source_stage_manifest
 	run cat "$STAGE_MANIFEST"
@@ -112,21 +174,45 @@ write_state() {
 }
 
 @test "a build without the panel module is rejected" {
-	WORK_DIR="$BATS_TEST_TMPDIR/work" STAGE_DIR="$BATS_TEST_TMPDIR/stage"
-	mkdir -p -- "$WORK_DIR" "$STAGE_DIR/usr/share"
-	touch "$STAGE_DIR/usr/share/README"
+	staged /usr/share/README
 	run source_stage_manifest
 	[ "$status" -eq 1 ]
 	[[ $output == *'did not produce'* ]]
 }
 
+@test "a build that installs outside the plugin's directories is rejected" {
+	staged /usr/lib/xfce4/panel/plugins/libdocklike.so /etc/sudoers.d/zz /usr/lib/libother.so
+	run source_stage_manifest
+	[ "$status" -eq 1 ]
+	[[ $output == *'/etc/sudoers.d/zz'* ]]
+	[[ $output == *'/usr/lib/libother.so'* ]]
+	[[ $output == *'refusing to install this build'* ]]
+}
+
+@test "only the files of the manifest are copied, with root-made directories" {
+	umask 022
+	staged /usr/lib/xfce4/panel/plugins/libdocklike.so /usr/share/xfce4/panel/plugins/docklike.desktop
+	source_stage_manifest
+	# Added to the stage after the checks: must not be installed.
+	staged /usr/share/added-later
+	chmod 0777 "$STAGE_DIR/usr/share/xfce4"
+	source_install_files
+	[ -f "$INSTALL_ROOT/usr/lib/xfce4/panel/plugins/libdocklike.so" ]
+	[ -f "$INSTALL_ROOT/usr/share/xfce4/panel/plugins/docklike.desktop" ]
+	[ ! -e "$INSTALL_ROOT/usr/share/added-later" ]
+	[ "$(stat -c %a "$INSTALL_ROOT/usr/share/xfce4")" = 755 ]
+}
+
+# --- Conflicts and removal ---------------------------------------------------
+
 @test "existing files not installed by this script are a conflict (exit 5)" {
-	touch "$ROOT/usr/lib/owned-by-someone"
-	STAGE_MANIFEST="$BATS_TEST_TMPDIR/new-manifest"
-	printf '%s\n' "$ROOT/usr/lib/owned-by-someone" "$ROOT/usr/lib/new-file" >"$STAGE_MANIFEST"
+	installed /usr/lib/owned-by-someone
+	STAGE_MANIFEST="$WORK_DIR/new-manifest"
+	printf '%s\n' /usr/lib/owned-by-someone /usr/lib/new-file >"$STAGE_MANIFEST"
+	source_snapshot_previous
 	run source_check_conflicts
 	[ "$status" -eq 5 ]
-	[[ $output == *"$ROOT/usr/lib/owned-by-someone"* ]]
+	[[ $output == *'/usr/lib/owned-by-someone'* ]]
 	[[ $output != *new-file* ]]
 	FORCE=1
 	run source_check_conflicts
@@ -135,10 +221,11 @@ write_state() {
 }
 
 @test "files from the previous source build are not conflicts" {
-	touch "$ROOT/usr/lib/libdocklike.so"
-	write_state 0.4.2 "$ROOT/usr/lib/libdocklike.so"
-	STAGE_MANIFEST="$BATS_TEST_TMPDIR/new-manifest"
-	printf '%s\n' "$ROOT/usr/lib/libdocklike.so" >"$STAGE_MANIFEST"
+	installed /usr/lib/libdocklike.so
+	write_state complete 0.4.2 /usr/lib/libdocklike.so
+	STAGE_MANIFEST="$WORK_DIR/new-manifest"
+	printf '%s\n' /usr/lib/libdocklike.so >"$STAGE_MANIFEST"
+	source_snapshot_previous
 	source_check_conflicts
 }
 
@@ -148,44 +235,47 @@ write_state() {
 	run ! _manifest_path_is_safe /usr/../etc/passwd /usr
 	run ! _manifest_path_is_safe /usr/./lib/x /usr
 	run ! _manifest_path_is_safe /usr//lib/x /usr
+	run ! _manifest_path_is_safe /usr/lib/.. /usr
 	run ! _manifest_path_is_safe /etc/passwd /usr
 	run ! _manifest_path_is_safe /usrlocal/lib/x /usr
 	run ! _manifest_path_is_safe /usr /usr
 }
 
 @test "removal refuses unexpected paths and keeps files a package now owns" {
-	touch "$ROOT/usr/lib/a" "$ROOT/usr/lib/b"
+	installed /usr/lib/a /usr/lib/b
 	pm_owns() { [[ $1 == */b ]]; }
-	run source_remove_paths "$ROOT/usr" "$ROOT/usr/lib/a" "$ROOT/usr/lib/b"
+	run source_remove_paths /usr /usr/lib/a /usr/lib/b
 	[ "$status" -eq 0 ]
-	[ ! -e "$ROOT/usr/lib/a" ]
-	[ -e "$ROOT/usr/lib/b" ]
-	[[ $output == *"kept $ROOT/usr/lib/b"* ]]
+	[ ! -e "$INSTALL_ROOT/usr/lib/a" ]
+	[ -e "$INSTALL_ROOT/usr/lib/b" ]
+	[[ $output == *"kept /usr/lib/b"* ]]
 
-	run source_remove_paths "$ROOT/usr" "$ROOT/usr/lib/../../etc"
+	run source_remove_paths /usr /usr/lib/../../etc
 	[ "$status" -eq 1 ]
 	[[ $output == *'refusing to remove'* ]]
 }
 
 @test "an upgrade removes the files the new build no longer installs" {
-	touch "$ROOT/usr/lib/old" "$ROOT/usr/lib/kept"
-	write_state 0.4.2 "$ROOT/usr/lib/kept" "$ROOT/usr/lib/old"
-	STAGE_MANIFEST="$BATS_TEST_TMPDIR/new-manifest"
-	printf '%s\n' "$ROOT/usr/lib/kept" >"$STAGE_MANIFEST"
+	installed /usr/lib/old /usr/lib/kept
+	write_state complete 0.4.2 /usr/lib/kept /usr/lib/old
+	STAGE_MANIFEST="$WORK_DIR/new-manifest"
+	printf '%s\n' /usr/lib/kept >"$STAGE_MANIFEST"
+	source_snapshot_previous
 	source_remove_stale
-	[ ! -e "$ROOT/usr/lib/old" ]
-	[ -e "$ROOT/usr/lib/kept" ]
+	[ ! -e "$INSTALL_ROOT/usr/lib/old" ]
+	[ -e "$INSTALL_ROOT/usr/lib/kept" ]
 }
 
+# --- State -------------------------------------------------------------------
+
 @test "the install state records the build and can be read back" {
-	WORK_DIR="$BATS_TEST_TMPDIR/work"
-	mkdir -p -- "$WORK_DIR"
 	STAGE_MANIFEST="$WORK_DIR/manifest.txt"
 	printf '%s\n' /usr/lib/x >"$STAGE_MANIFEST"
 	SRC_VERSION=0.5.1 SRC_COMMIT=1b53c5c722604fb517ee392d664782f08de11597 SRC_BUILD=meson
-	INSTALL_PREFIX=/usr INSTALL_LIBDIR=/usr/lib64 SOURCE_URL='https://example.org/repo.git?x=1'
-	source_save_state
+	INSTALL_LIBDIR=/usr/lib64 SOURCE_URL='https://example.org/repo.git?x=1'
+	source_write_state complete "$STAGE_MANIFEST"
 	source_is_installed
+	source_is_complete
 	[ "$(source_state_get version)" = 0.5.1 ]
 	[ "$(source_state_get libdir)" = /usr/lib64 ]
 	[ "$(source_state_get source_url)" = 'https://example.org/repo.git?x=1' ]
@@ -193,13 +283,29 @@ write_state() {
 	[ "$(stat -c %a "$STATE_DIR/install-info")" = 644 ]
 }
 
+@test "an interrupted build is recorded as incomplete" {
+	STAGE_MANIFEST="$WORK_DIR/manifest.txt"
+	printf '%s\n' /usr/lib/x >"$STAGE_MANIFEST"
+	source_write_state incomplete "$STAGE_MANIFEST"
+	source_is_installed
+	run ! source_is_complete
+}
+
 @test "uninstalling a source build removes its files and its state" {
-	mkdir -p -- "$ROOT/usr/lib/xfce4/panel/plugins"
-	touch "$ROOT/usr/lib/xfce4/panel/plugins/libdocklike.so" "$ROOT/usr/share/docklike.desktop"
-	write_state 0.4.2 "$ROOT/usr/lib/xfce4/panel/plugins/libdocklike.so" "$ROOT/usr/share/docklike.desktop"
+	installed /usr/lib/xfce4/panel/plugins/libdocklike.so /usr/share/docklike.desktop
+	write_state complete 0.4.2 /usr/lib/xfce4/panel/plugins/libdocklike.so /usr/share/docklike.desktop
 	source_uninstall
-	[ ! -e "$ROOT/usr/lib/xfce4/panel/plugins/libdocklike.so" ]
-	[ ! -e "$ROOT/usr/share/docklike.desktop" ]
+	[ ! -e "$INSTALL_ROOT/usr/lib/xfce4/panel/plugins/libdocklike.so" ]
+	[ ! -e "$INSTALL_ROOT/usr/share/docklike.desktop" ]
 	[ ! -e "$STATE_DIR" ]
 	run ! source_is_installed
+}
+
+@test "uninstall refuses a state that records an unexpected prefix" {
+	installed /usr/lib/a
+	write_state complete 0.4.2 /etc/passwd
+	sed -i 's|^prefix=.*|prefix=/etc|' "$STATE_DIR/install-info"
+	run source_uninstall
+	[ "$status" -eq 1 ]
+	[[ $output == *"records the prefix '/etc'"* ]]
 }

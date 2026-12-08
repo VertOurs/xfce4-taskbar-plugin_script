@@ -162,6 +162,29 @@ setup() {
 	[ "$status" -eq 5 ]
 }
 
+@test "--force with a 'no' to the package rebuilds from source, never installs the package" {
+	mkdir -p -- "$STATE_DIR"
+	: >"$STATE_DIR/manifest.txt"
+	printf '%s\n' state=complete version=0.4.2 prefix=/usr >"$STATE_DIR/install-info"
+	REPO_VERSION=0.5.1 FORCE=1
+	prompt_answers n
+	do_install 2>/dev/null
+	grep -qx source_install "$CALLS"
+	run ! grep -q pm_install "$CALLS"
+}
+
+@test "an interrupted source build is built again" {
+	mkdir -p -- "$STATE_DIR"
+	: >"$STATE_DIR/manifest.txt"
+	printf '%s\n' state=incomplete version=0.5.1 prefix=/usr >"$STATE_DIR/install-info"
+	REPO_VERSION=0.5.1
+	run do_install
+	[ "$status" -eq 0 ]
+	[[ $output == *'was interrupted: building again'* ]]
+	grep -qx source_install "$CALLS"
+	run ! grep -q pm_install "$CALLS"
+}
+
 @test "uninstall with nothing installed says so" {
 	run do_uninstall
 	[ "$status" -eq 0 ]

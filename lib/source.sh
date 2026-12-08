@@ -22,14 +22,25 @@ readonly SOURCE_LEGACY_VERSION='0.4.2'
 readonly WINDOWING_MIN_VERSION='4.19.4'
 
 SOURCE_URL=${DOCKLIKE_SOURCE_URL:-$DEFAULT_SOURCE_URL}
-STATE_DIR=${DOCKLIKE_STATE_DIR:-/var/lib/xfce4-docklike-installer}
+# Where the manifest of a source build is kept. Not configurable: a
+# manifest decides what root deletes.
+STATE_DIR=/var/lib/xfce4-docklike-installer
 PLUGIN_VERSION=''
 FORCE=0
+
+# Prefixes a source build may install into.
+readonly -a ALLOWED_PREFIXES=(/usr /usr/local)
+# Directory prepended to installed paths: empty for the real system; the
+# tests use a temporary directory.
+INSTALL_ROOT=""
 
 # Filled while building.
 SRC_VERSION='' SRC_BUILD='' SRC_COMMIT=''
 SRC_DIR='' BUILD_DIR='' STAGE_DIR='' STAGE_MANIFEST=''
 INSTALL_PREFIX='' INSTALL_LIBDIR=''
+# The previous build, if any: its manifest (copied before anything
+# changes) and its prefix.
+PREVIOUS_MANIFEST='' PREVIOUS_PREFIX=''
 
 source_supported_versions() {
 	local entry out=()
@@ -85,33 +96,58 @@ source_select_version() {
 	fi
 }
 
-# source_fetch : shallow clone of the release tag, then integrity check.
+# source_url_check URL : refuse URLs carrying credentials: they would be
+# printed and stored in the world-readable install-info.
+source_url_check() {
+	if [[ $1 =~ ^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@ ]]; then
+		die "$EXIT_USAGE" "the source URL must not contain credentials"
+	fi
+}
+
+# source_fetch : shallow fetch of the release tag, integrity check, then
+# checkout.
 source_fetch() {
-	local tag="xfce4-docklike-plugin-$SRC_VERSION" head
+	local tag="xfce4-docklike-plugin-$SRC_VERSION" fetched
+	source_url_check "$SOURCE_URL"
 	make_work_dir
 	SRC_DIR="$WORK_DIR/src"
 	log_info "Fetching $tag from $SOURCE_URL"
+	# Never wait for a password: a mirror that asks for one is a wrong URL.
+	export GIT_TERMINAL_PROMPT=0
 	# init + fetch of the tag ref rather than 'clone --branch': same shallow
 	# download, without git's warning about annotated tags.
 	run_cmd git -c init.defaultBranch=build init --quiet "$SRC_DIR"
 	run_cmd git -C "$SRC_DIR" fetch --quiet --depth 1 --no-tags -- "$SOURCE_URL" "refs/tags/$tag"
+	if ((!DRY_RUN)); then
+		# Checked before the checkout, so that no unverified file is
+		# written in the work tree.
+		fetched=$(git -C "$SRC_DIR" rev-parse 'FETCH_HEAD^{commit}')
+		if [[ $fetched != "$SRC_COMMIT" ]]; then
+			die "integrity check failed: $tag is commit $fetched, expected $SRC_COMMIT. Nothing was built."
+		fi
+		log_info "Verified $tag (commit $SRC_COMMIT)."
+	fi
 	run_cmd git -C "$SRC_DIR" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
-	if ((DRY_RUN)); then
-		return 0
-	fi
-	head=$(git -C "$SRC_DIR" rev-parse 'HEAD^{commit}')
-	if [[ $head != "$SRC_COMMIT" ]]; then
-		die "integrity check failed: $tag is commit $head, expected $SRC_COMMIT. Nothing was built."
-	fi
-	log_info "Verified $tag (commit $SRC_COMMIT)."
+}
+
+# _prefix_is_allowed PREFIX
+_prefix_is_allowed() {
+	local p
+	for p in "${ALLOWED_PREFIXES[@]}"; do
+		[[ $1 == "$p" ]] && return 0
+	done
+	return 1
 }
 
 # source_detect_paths : install where the panel looks for plugins. The
 # panel of Xfce 4.18 only loads modules from its own libdir, which is
 # multiarch on Debian (/usr/lib/x86_64-linux-gnu) and lib64 on Fedora.
 source_detect_paths() {
-	if INSTALL_PREFIX=$(pkg-config --variable=prefix libxfce4panel-2.0 2>/dev/null) \
-		&& INSTALL_LIBDIR=$(pkg-config --variable=libdir libxfce4panel-2.0 2>/dev/null) \
+	# The system's .pc file, not one a PKG_CONFIG_* variable points to: root
+	# installs into whatever this returns.
+	local -a pkgconfig=(env -u PKG_CONFIG_PATH -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_SYSROOT_DIR pkg-config)
+	if INSTALL_PREFIX=$("${pkgconfig[@]}" --variable=prefix libxfce4panel-2.0 2>/dev/null) \
+		&& INSTALL_LIBDIR=$("${pkgconfig[@]}" --variable=libdir libxfce4panel-2.0 2>/dev/null) \
 		&& [[ -n $INSTALL_PREFIX && -n $INSTALL_LIBDIR ]]; then
 		:
 	elif ((DRY_RUN)); then
@@ -121,7 +157,10 @@ source_detect_paths() {
 	else
 		die "pkg-config does not know libxfce4panel-2.0: the Xfce panel development files are missing"
 	fi
-	if [[ $INSTALL_LIBDIR != "$INSTALL_PREFIX"/* ]]; then
+	if ! _prefix_is_allowed "$INSTALL_PREFIX"; then
+		die "$EXIT_UNSUPPORTED" "libxfce4panel-2.0 is installed in $INSTALL_PREFIX; source builds only install into ${ALLOWED_PREFIXES[*]}"
+	fi
+	if [[ $INSTALL_LIBDIR != "$INSTALL_PREFIX"/* ]] || ! _manifest_path_is_safe "$INSTALL_LIBDIR" "$INSTALL_PREFIX"; then
 		die "unexpected layout: libdir $INSTALL_LIBDIR is outside prefix $INSTALL_PREFIX"
 	fi
 	log_info "Install locations (from libxfce4panel-2.0): prefix $INSTALL_PREFIX, libdir $INSTALL_LIBDIR"
@@ -142,8 +181,9 @@ source_build() {
 		run_cmd env DESTDIR="$STAGE_DIR" meson install -C "$BUILD_DIR" --no-rebuild
 		;;
 	autotools)
-		run_in "$SRC_DIR" env NOCONFIGURE=1 ./autogen.sh
-		run_in "$SRC_DIR" ./configure --prefix="$INSTALL_PREFIX" --libdir="$INSTALL_LIBDIR"
+		# Through sh: works when the work directory is on a noexec mount.
+		run_in "$SRC_DIR" env NOCONFIGURE=1 sh ./autogen.sh
+		run_in "$SRC_DIR" sh ./configure --prefix="$INSTALL_PREFIX" --libdir="$INSTALL_LIBDIR"
 		run_cmd make -C "$SRC_DIR" -j "$jobs"
 		run_cmd make -C "$SRC_DIR" install DESTDIR="$STAGE_DIR"
 		;;
@@ -153,8 +193,20 @@ source_build() {
 	esac
 }
 
-# source_stage_manifest : list every file the build installed in the stage.
+# _install_path_allowed PATH : a source build only installs the panel
+# module and data files: below LIBDIR/xfce4/panel/plugins or PREFIX/share.
+_install_path_allowed() {
+	local path=$1
+	[[ $path != *[[:cntrl:]]* ]] || return 1
+	_manifest_path_is_safe "$path" "$INSTALL_PREFIX" || return 1
+	[[ $path == "$INSTALL_LIBDIR/xfce4/panel/plugins/"* || $path == "$INSTALL_PREFIX/share/"* ]]
+}
+
+# source_stage_manifest : list every file the build installed in the stage,
+# and check that each one goes where the plugin belongs.
 source_stage_manifest() {
+	local path
+	local -a refused=()
 	STAGE_MANIFEST="$WORK_DIR/manifest.txt"
 	if ((DRY_RUN)); then
 		return 0
@@ -163,6 +215,14 @@ source_stage_manifest() {
 		| sed 's|^\.||' | LC_ALL=C sort >"$STAGE_MANIFEST"
 	if ! grep -q '/xfce4/panel/plugins/libdocklike\.so$' "$STAGE_MANIFEST"; then
 		die "the build did not produce xfce4/panel/plugins/libdocklike.so"
+	fi
+	while IFS= read -r path; do
+		_install_path_allowed "$path" || refused+=("$path")
+	done <"$STAGE_MANIFEST"
+	if ((${#refused[@]})); then
+		log_error "the build installs files outside $INSTALL_LIBDIR/xfce4/panel/plugins and $INSTALL_PREFIX/share:"
+		printf '    %s\n' "${refused[@]}" >&2
+		die "refusing to install this build"
 	fi
 }
 
@@ -183,17 +243,33 @@ source_state_get() {
 	return 1
 }
 
+# source_snapshot_previous : remember the previous build (if any) before
+# anything changes: its manifest and its prefix.
+source_snapshot_previous() {
+	PREVIOUS_MANIFEST="$WORK_DIR/previous-manifest.txt"
+	PREVIOUS_PREFIX=''
+	if ((DRY_RUN)); then
+		return 0
+	fi
+	if [[ -r $STATE_DIR/manifest.txt ]]; then
+		LC_ALL=C sort -u -- "$STATE_DIR/manifest.txt" >"$PREVIOUS_MANIFEST"
+		PREVIOUS_PREFIX=$(source_state_get prefix) || PREVIOUS_PREFIX=''
+	else
+		: >"$PREVIOUS_MANIFEST"
+	fi
+}
+
 # source_check_conflicts : refuse to overwrite files that this script did
 # not install (a distribution package, or a 1.x installation).
 source_check_conflicts() {
-	local path previous="$STATE_DIR/manifest.txt"
+	local path
 	local -a conflicts=()
 	if ((DRY_RUN)); then
 		return 0
 	fi
 	while IFS= read -r path; do
-		[[ -e $path || -L $path ]] || continue
-		if [[ -r $previous ]] && grep -qxF -- "$path" "$previous"; then
+		[[ -e $INSTALL_ROOT$path || -L $INSTALL_ROOT$path ]] || continue
+		if grep -qxF -- "$path" "$PREVIOUS_MANIFEST"; then
 			continue
 		fi
 		conflicts+=("$path")
@@ -215,6 +291,7 @@ source_check_conflicts() {
 _manifest_path_is_safe() {
 	local path=$1 prefix=$2
 	[[ $path == /* && $path != *'/../'* && $path != *'/./'* && $path != *'//'* ]] || return 1
+	[[ $path != */.. && $path != */. ]] || return 1
 	[[ $path == "$prefix"/* ]]
 }
 
@@ -230,7 +307,7 @@ source_remove_paths() {
 			log_warn "kept $path: it now belongs to a package"
 			continue
 		fi
-		[[ -e $path || -L $path ]] && remove+=("$path")
+		[[ -e $INSTALL_ROOT$path || -L $INSTALL_ROOT$path ]] && remove+=("$INSTALL_ROOT$path")
 	done
 	if ((${#remove[@]})); then
 		run_root rm -f -- "${remove[@]}"
@@ -240,40 +317,45 @@ source_remove_paths() {
 # source_remove_stale : on upgrade, delete files of the previous build that
 # the new build no longer installs.
 source_remove_stale() {
-	local previous="$STATE_DIR/manifest.txt" prefix
 	local -a stale=()
-	if ((DRY_RUN)) || [[ ! -r $previous ]]; then
+	if ((DRY_RUN)) || [[ ! -s $PREVIOUS_MANIFEST || -z $PREVIOUS_PREFIX ]]; then
 		return 0
 	fi
-	prefix=$(source_state_get prefix) || return 0
-	mapfile -t stale < <(LC_ALL=C comm -23 <(LC_ALL=C sort "$previous") "$STAGE_MANIFEST")
+	mapfile -t stale < <(LC_ALL=C comm -23 "$PREVIOUS_MANIFEST" "$STAGE_MANIFEST")
 	if ((${#stale[@]})); then
 		log_info "Removing ${#stale[@]} file(s) from the previous build"
-		source_remove_paths "$prefix" "${stale[@]}"
+		source_remove_paths "$PREVIOUS_PREFIX" "${stale[@]}"
 	fi
 }
 
-# source_install_files : copy the stage into / as root.
+# source_install_files : copy the files of the manifest, and nothing else,
+# from the stage to the system, as root.
 source_install_files() {
-	local -a entries=() tar_extract=(tar -C / --no-same-owner --no-overwrite-dir --keep-directory-symlink -xf -)
+	local -a archive=(tar -C "$STAGE_DIR" --no-recursion --verbatim-files-from -cf - -T -)
+	local -a extract=(tar -C "${INSTALL_ROOT:-/}" --no-same-owner --no-overwrite-dir --keep-directory-symlink -xf -)
 	if ((DRY_RUN)); then
-		_print_dry_run "tar -C $(quote_cmd "$STAGE_DIR") -cf - <top-level entries> | $(quote_cmd "${ROOT_CMD[@]}" "${tar_extract[@]}")"
+		_print_dry_run "sed 's|^/||' manifest.txt | $(quote_cmd "${archive[@]}") | $(quote_cmd "${ROOT_CMD[@]}" "${extract[@]}")"
 		return 0
 	fi
-	# Archive the top-level entries only, never ".": extracting "." would
-	# apply the stage's permissions to "/". --no-overwrite-dir keeps the
-	# metadata of existing directories, --keep-directory-symlink keeps
+	# Only the checked paths of the manifest are archived, never a directory
+	# and never ".": whatever else appears in the user-writable stage is not
+	# copied, and the directories that are missing are created by root with
+	# the umask (0755), not with the stage's modes. --no-overwrite-dir keeps
+	# the metadata of existing directories, --keep-directory-symlink keeps
 	# symlinked directories such as /usr/lib64 -> lib.
-	mapfile -t entries < <(cd -- "$STAGE_DIR" && find . -mindepth 1 -maxdepth 1 | sed 's|^\./||')
-	((${#entries[@]})) || die "nothing to install"
 	log_info "Installing files"
-	tar -C "$STAGE_DIR" -cf - -- "${entries[@]}" | "${ROOT_CMD[@]}" "${tar_extract[@]}"
+	sed 's|^/||' -- "$STAGE_MANIFEST" | "${archive[@]}" | "${ROOT_CMD[@]}" "${extract[@]}"
 }
 
-source_save_state() {
-	local info="$WORK_DIR/install-info"
+# source_write_state STATE MANIFEST : record the build. STATE is
+# "incomplete" while files are being changed, with a manifest that covers
+# both builds, so that an interrupted run can still be uninstalled or
+# rebuilt; then "complete" with the manifest of the new build.
+source_write_state() {
+	local state=$1 manifest=$2 info="$WORK_DIR/install-info"
 	if ((!DRY_RUN)); then
 		printf '%s\n' \
+			"state=$state" \
 			"version=$SRC_VERSION" \
 			"commit=$SRC_COMMIT" \
 			"build_system=$SRC_BUILD" \
@@ -284,8 +366,15 @@ source_save_state() {
 			"installer_version=$INSTALLER_VERSION" >"$info"
 	fi
 	run_root install -d -m 0755 "$STATE_DIR"
-	run_root install -m 0644 "$STAGE_MANIFEST" "$STATE_DIR/manifest.txt"
+	run_root install -m 0644 "$manifest" "$STATE_DIR/manifest.txt"
 	run_root install -m 0644 "$info" "$STATE_DIR/install-info"
+}
+
+# source_is_complete : false when the last source build was interrupted.
+source_is_complete() {
+	local state
+	state=$(source_state_get state) || state=complete
+	[[ $state == complete ]]
 }
 
 # source_install : full source path, from version selection to manifest.
@@ -318,10 +407,18 @@ source_install() {
 	source_detect_paths
 	source_build
 	source_stage_manifest
+	source_snapshot_previous
 	source_check_conflicts
+	if ((!DRY_RUN)) && [[ -n $PREVIOUS_PREFIX && $PREVIOUS_PREFIX != "$INSTALL_PREFIX" ]]; then
+		die "the previous build used the prefix $PREVIOUS_PREFIX, this one $INSTALL_PREFIX: run --uninstall first"
+	fi
+	if ((!DRY_RUN)); then
+		LC_ALL=C sort -u -- "$PREVIOUS_MANIFEST" "$STAGE_MANIFEST" >"$WORK_DIR/pending-manifest.txt"
+	fi
+	source_write_state incomplete "$WORK_DIR/pending-manifest.txt"
 	source_remove_stale
 	source_install_files
-	source_save_state
+	source_write_state complete "$STAGE_MANIFEST"
 	if ((!DRY_RUN)); then
 		log_info "Installed $PLUGIN_PACKAGE $SRC_VERSION (module in $INSTALL_LIBDIR/xfce4/panel/plugins)."
 		log_info "The build dependencies stay installed; remove them with your package manager if you no longer need them."
@@ -333,10 +430,11 @@ source_uninstall() {
 	local prefix version
 	local -a files=()
 	prefix=$(source_state_get prefix) || die "$STATE_DIR/install-info has no prefix: refusing to guess what to delete"
+	_prefix_is_allowed "$prefix" || die "$STATE_DIR/install-info records the prefix '$prefix': refusing to delete files there"
 	version=$(source_state_get version) || version='unknown'
 	mapfile -t files <"$STATE_DIR/manifest.txt"
 	log_info "Removing the source build of $PLUGIN_PACKAGE $version (${#files[@]} files)"
 	source_remove_paths "$prefix" "${files[@]}"
 	run_root rm -f -- "$STATE_DIR/manifest.txt" "$STATE_DIR/install-info"
-	run_root rmdir -- "$STATE_DIR" || log_warn "$STATE_DIR is not empty, left in place"
+	run_root rmdir --ignore-fail-on-non-empty -- "$STATE_DIR"
 }
