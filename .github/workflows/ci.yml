@@ -47,7 +47,7 @@ jobs:
         run: make test
 
   integration:
-    name: ${{ matrix.image }} (${{ matrix.expect }}${{ matrix.args && ', ' || '' }}${{ matrix.args }})
+    name: ${{ matrix.image }} (${{ matrix.expect }}${{ matrix.args && ', ' || '' }}${{ matrix.args }}${{ matrix.user && ', as user' || '' }})
     needs: [lint, unit]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -56,16 +56,20 @@ jobs:
       matrix:
         include:
           # expect: how the plugin must end up installed (tests/integration/run.sh).
+          # user: run the installer as a regular user with sudo instead of root.
           # Not here: Mageia 9 (end of life, its media no longer answer on the
           # image's mirror), Solus and aerynOS (no official container image).
           - { image: "debian:12", expect: source }
           - { image: "debian:13", expect: repo }
           - { image: "ubuntu:22.04", expect: source }
           - { image: "ubuntu:24.04", expect: source }
+          - { image: "ubuntu:24.04", expect: source, user: true }
           - { image: "ubuntu:26.04", expect: repo }
           - { image: "ubuntu:26.04", expect: source, args: "--method source" }
           - { image: "archlinux:latest", expect: repo }
           - { image: "archlinux:latest", expect: source, args: "--method source" }
+          - { image: "archlinux:latest", expect: repo, args: "--method third-party", user: true }
+          - { image: "fedora:45", expect: source, args: "--method source", user: true }
           - { image: "fedora:45", expect: repo }
           - { image: "fedora:45", expect: source, args: "--method source" }
           - { image: "opensuse/tumbleweed", expect: repo }
@@ -80,4 +84,5 @@ jobs:
           IMAGE: ${{ matrix.image }}
           EXPECT: ${{ matrix.expect }}
           ARGS: ${{ matrix.args }}
-        run: make test-integration IMAGE="$IMAGE" EXPECT="$EXPECT" ARGS="$ARGS"
+          AS_USER: ${{ matrix.user && '1' || '0' }}
+        run: make test-integration IMAGE="$IMAGE" EXPECT="$EXPECT" ARGS="$ARGS" AS_USER="$AS_USER"

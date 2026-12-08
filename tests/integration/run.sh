@@ -9,12 +9,19 @@
 #   EXPECTED_METHOD: repo (a package must end up installed), source (a
 #   source build with a manifest must end up installed) or any (either; for
 #   distributions whose repositories could not be checked beforehand).
+#
+# With AS_USER=1, the installer runs as a regular user with passwordless
+# sudo, as it is meant to be used: builds run as that user and only the
+# privileged steps go through sudo.
 
 set -Eeuo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 INSTALLER="$ROOT/install.sh"
-STATE_DIR=${DOCKLIKE_STATE_DIR:-/var/lib/xfce4-docklike-installer}
+STATE_DIR=/var/lib/xfce4-docklike-installer
+AS_USER=${AS_USER:-0}
+TEST_USER=docklike-tester
+MANIFEST_COPY=''
 expected=${1:?usage: run.sh repo|source|any [install.sh options...]}
 shift
 case $expected in
@@ -69,6 +76,38 @@ prepare_container() {
 		retry zypper --non-interactive install --no-recommends gawk findutils xfce4-panel
 		;;
 	esac
+	if ((AS_USER)); then
+		add_test_user
+	fi
+}
+
+# add_test_user : a regular user allowed to run anything with sudo without
+# a password (what a desktop user with a cached sudo session looks like).
+add_test_user() {
+	command -v sudo >/dev/null 2>&1 || install_packages sudo
+	useradd --create-home "$TEST_USER"
+	printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$TEST_USER" >"/etc/sudoers.d/$TEST_USER"
+	chmod 0440 "/etc/sudoers.d/$TEST_USER"
+}
+
+install_packages() {
+	case " $ID ${ID_LIKE:-} " in
+	*" debian "* | *" ubuntu "*) DEBIAN_FRONTEND=noninteractive retry apt-get install -y --no-install-recommends "$@" ;;
+	*" arch "*) retry pacman -S --noconfirm --needed "$@" ;;
+	*" mageia "*) retry urpmi --auto "$@" ;;
+	*" fedora "*) retry dnf install -y "$@" ;;
+	*" suse "*) retry zypper --non-interactive install --no-recommends "$@" ;;
+	esac
+}
+
+# installer ARGS... : run install.sh as root, or as the test user. sudo, not
+# runuser: add_test_user guarantees sudo, while Fedora images lack runuser.
+installer() {
+	if ((AS_USER)); then
+		sudo -u "$TEST_USER" -H -- bash "$INSTALLER" "$@"
+	else
+		bash "$INSTALLER" "$@"
+	fi
 }
 
 # plugin_module : print the path of libdocklike.so in the panel's plugin
@@ -124,8 +163,15 @@ assert_installed() {
 }
 
 assert_removed() {
+	local path
 	if plugin_module >/dev/null; then
 		fail "libdocklike.so still present after --uninstall"
+	fi
+	# Every file of the source build, not only the module.
+	if [[ -s $MANIFEST_COPY ]]; then
+		while IFS= read -r path; do
+			[[ ! -e $path && ! -L $path ]] || fail "$path still present after --uninstall"
+		done <"$MANIFEST_COPY"
 	fi
 	[[ ! -e /usr/share/xfce4/panel/plugins/docklike.desktop ]] || fail "docklike.desktop still present"
 	[[ ! -e $STATE_DIR ]] || fail "$STATE_DIR still present"
@@ -134,19 +180,25 @@ assert_removed() {
 step "Preparing the container"
 prepare_container
 
-step "Install ($*)"
-bash "$INSTALLER" --yes "$@"
+as_who=root
+((AS_USER)) && as_who="$TEST_USER with sudo"
+step "Install as $as_who ($*)"
+installer --yes "$@"
 
 step "Checking the installation"
 assert_installed
+MANIFEST_COPY=$(mktemp)
+[[ ! -e $STATE_DIR/manifest.txt ]] || cp -- "$STATE_DIR/manifest.txt" "$MANIFEST_COPY"
 
 step "Second run must be a no-op"
-output=$(bash "$INSTALLER" --yes "$@" 2>&1)
+status=0
+output=$(installer --yes "$@" 2>&1) || status=$?
 printf '%s\n' "$output"
+((status == 0)) || fail "second run failed with exit status $status"
 grep -qE 'already installed|Nothing to do' <<<"$output" || fail "second run did not detect the existing installation"
 
 step "Uninstall"
-bash "$INSTALLER" --yes --uninstall
+installer --yes --uninstall
 
 step "Checking the removal"
 assert_removed

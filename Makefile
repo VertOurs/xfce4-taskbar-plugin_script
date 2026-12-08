@@ -4,10 +4,11 @@ SHELL_FILES := install.sh script.sh $(wildcard lib/*.sh lib/backends/*.sh) \
 	tests/integration/run.sh tests/unit/test_helper.bash
 BATS_FILES := $(wildcard tests/unit/*.bats)
 
-# make test-integration IMAGE=fedora:45 EXPECT=repo [ARGS="--method source"]
+# make test-integration IMAGE=fedora:45 EXPECT=repo [ARGS="--method source"] [AS_USER=1]
 IMAGE ?= ubuntu:26.04
 EXPECT ?= repo
 ARGS ?=
+AS_USER ?= 0
 
 .PHONY: all check lint test test-integration
 
@@ -27,5 +28,5 @@ test:
 # mirrors and to the upstream git repository.
 DOCKER ?= docker
 test-integration:
-	$(DOCKER) run --rm -v "$(CURDIR):/src:ro" "$(IMAGE)" \
+	$(DOCKER) run --rm -e AS_USER="$(AS_USER)" -v "$(CURDIR):/src:ro" "$(IMAGE)" \
 		bash /src/tests/integration/run.sh "$(EXPECT)" $(ARGS)
