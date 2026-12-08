@@ -1,0 +1,31 @@
+# Developer entry points. CI runs the same targets (.github/workflows/ci.yml).
+
+SHELL_FILES := install.sh script.sh $(wildcard lib/*.sh lib/backends/*.sh) \
+	tests/integration/run.sh tests/unit/test_helper.bash
+BATS_FILES := $(wildcard tests/unit/*.bats)
+
+# make test-integration IMAGE=fedora:45 EXPECT=repo [ARGS="--method source"]
+IMAGE ?= ubuntu:26.04
+EXPECT ?= repo
+ARGS ?=
+
+.PHONY: all check lint test test-integration
+
+all: check
+
+check: lint test
+
+lint:
+	shellcheck -x $(SHELL_FILES) $(BATS_FILES)
+	shfmt -d $(SHELL_FILES) $(BATS_FILES)
+
+test:
+	bats tests/unit
+
+# Runs the real installer as root in a throwaway container: needs Docker
+# (or Podman with DOCKER=podman) and network access to the distribution's
+# mirrors and to the upstream git repository.
+DOCKER ?= docker
+test-integration:
+	$(DOCKER) run --rm -v "$(CURDIR):/src:ro" "$(IMAGE)" \
+		bash /src/tests/integration/run.sh "$(EXPECT)" $(ARGS)

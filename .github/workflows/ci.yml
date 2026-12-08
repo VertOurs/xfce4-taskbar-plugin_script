@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Weekly, to notice when a distribution changes under the installer.
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (ShellCheck, shfmt)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the linters
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends shellcheck shfmt
+      - name: Lint
+        run: make lint
+
+  unit:
+    name: Unit tests (bats)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install bats
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends bats
+      - name: Run the unit tests
+        run: make test
+
+  integration:
+    name: ${{ matrix.image }} (${{ matrix.expect }}${{ matrix.args && ', ' || '' }}${{ matrix.args }})
+    needs: [lint, unit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # expect: how the plugin must end up installed (tests/integration/run.sh).
+          - { image: "debian:12", expect: source }
+          - { image: "debian:13", expect: repo }
+          - { image: "ubuntu:22.04", expect: source }
+          - { image: "ubuntu:24.04", expect: source }
+          - { image: "ubuntu:26.04", expect: repo }
+          - { image: "ubuntu:26.04", expect: source, args: "--method source" }
+          - { image: "archlinux:latest", expect: repo }
+          - { image: "archlinux:latest", expect: source, args: "--method source" }
+          - { image: "fedora:45", expect: repo }
+          - { image: "fedora:45", expect: source, args: "--method source" }
+          - { image: "opensuse/tumbleweed", expect: repo }
+          - { image: "opensuse/leap:16.0", expect: any }
+          - { image: "mageia:9", expect: source }
+          - { image: "mageia:10", expect: repo }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install, check, uninstall in a fresh container
+        env:
+          IMAGE: ${{ matrix.image }}
+          EXPECT: ${{ matrix.expect }}
+          ARGS: ${{ matrix.args }}
+        run: make test-integration IMAGE="$IMAGE" EXPECT="$EXPECT" ARGS="$ARGS"
