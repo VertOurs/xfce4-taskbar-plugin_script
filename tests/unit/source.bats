@@ -128,6 +128,18 @@ staged() {
 	[ "${#lines[@]}" -eq 1 ]
 }
 
+@test "without the panel's development files, the build stops before choosing a release" {
+	pm_panel_dev_available() { return 1; }
+	pm_not_found_hint() { echo 'enable the extra repository'; }
+	# plan_resolve_method has already printed the hint once.
+	_print_not_found_hint 2>/dev/null
+	run source_install
+	[ "$status" -eq 3 ]
+	[[ $output == *'libxfce4panel-2.0'* ]]
+	[[ $output != *'enable the extra repository'* ]]
+	[[ $output != *'Upstream release'* ]]
+}
+
 @test "source URLs with credentials are refused (exit 2)" {
 	source_url_check https://gitlab.xfce.org/panel-plugins/xfce4-docklike-plugin.git
 	source_url_check file:///srv/mirror.git

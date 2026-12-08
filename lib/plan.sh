@@ -13,6 +13,7 @@ METHOD='auto' # auto | repo | third-party | source
 NO_REFRESH=0
 PLAN_METHOD=''       # result of plan_resolve_method
 INSTALLED_PACKAGE='' # result of plugin_installed_package
+NOT_FOUND_HINT_SHOWN=0
 
 readonly -a VALID_METHODS=(auto repo third-party source)
 
@@ -38,7 +39,13 @@ plugin_installed_package() {
 	return 1
 }
 
+# _print_not_found_hint : the backend's advice when the plugin is not
+# packaged (enable EPEL, no Xfce on aerynOS...), printed once per run.
 _print_not_found_hint() {
+	if ((NOT_FOUND_HINT_SHOWN)); then
+		return 0
+	fi
+	NOT_FOUND_HINT_SHOWN=1
 	if declare -F pm_not_found_hint >/dev/null; then
 		pm_not_found_hint >&2
 	fi

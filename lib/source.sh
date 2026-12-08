@@ -468,13 +468,12 @@ source_is_complete() {
 source_install() {
 	local pending
 	local -a deps=() pending_files=()
-	source_select_version
+	# Before choosing a release: without the panel there is nothing to build.
 	if ! pm_panel_dev_available; then
-		if declare -F pm_not_found_hint >/dev/null; then
-			pm_not_found_hint >&2
-		fi
+		_print_not_found_hint
 		die "$EXIT_UNSUPPORTED" "the Xfce panel development files (libxfce4panel-2.0) are not available from your repositories"
 	fi
+	source_select_version
 	# Files from a 1.x installation would conflict with the new build: say so
 	# before spending minutes on dependencies and compilation.
 	if [[ -n $(_legacy_files) ]] && ((!FORCE)); then
