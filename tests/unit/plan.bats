@@ -134,12 +134,33 @@ setup() {
 }
 
 @test "an existing source build of the same release is left alone" {
-	mkdir -p -- "$STATE_DIR"
-	: >"$STATE_DIR/manifest.txt"
+	mkdir -p -- "$STATE_DIR" "$BATS_TEST_TMPDIR/root/usr/lib/xfce4/panel/plugins"
+	INSTALL_ROOT="$BATS_TEST_TMPDIR/root"
+	echo /usr/lib/xfce4/panel/plugins/libdocklike.so >"$STATE_DIR/manifest.txt"
+	: >"$INSTALL_ROOT/usr/lib/xfce4/panel/plugins/libdocklike.so"
 	printf '%s\n' version=0.4.2 prefix=/usr >"$STATE_DIR/install-info"
 	run do_install
 	[ "$status" -eq 0 ]
 	[[ $output == *'0.4.2 is already installed from source'* ]]
+	run ! grep -q -e pm_install -e source_install "$CALLS"
+}
+
+@test "a recorded source build whose module is gone is built again" {
+	mkdir -p -- "$STATE_DIR"
+	INSTALL_ROOT="$BATS_TEST_TMPDIR/root"
+	echo /usr/lib/xfce4/panel/plugins/libdocklike.so >"$STATE_DIR/manifest.txt"
+	printf '%s\n' version=0.4.2 prefix=/usr >"$STATE_DIR/install-info"
+	run do_install
+	[ "$status" -eq 0 ]
+	[[ $output == *'no longer on disk: building again'* ]]
+	grep -qx source_install "$CALLS"
+}
+
+@test "a failed repository query stops the installer instead of building (exit 1)" {
+	pm_query() { return 2; }
+	run do_install
+	[ "$status" -eq 1 ]
+	[[ $output == *'could not find out whether your repositories provide'* ]]
 	run ! grep -q -e pm_install -e source_install "$CALLS"
 }
 

@@ -47,12 +47,29 @@ _print_not_found_hint() {
 # plan_resolve_method : set PLAN_METHOD from METHOD and what the system
 # offers. Order: configured repositories, then a known third-party source
 # (the user chooses), then a source build.
+# plugin_repo_version : true when the configured repositories provide the
+# plugin, whose version it puts in PLUGIN_REPO_VERSION. pm_query fails with
+# 1 when the package is absent and 2 or more when it could not tell (a
+# repository could not be read): that stops the installer instead of
+# building from source a plugin the distribution may well package.
+PLUGIN_REPO_VERSION=''
+plugin_repo_version() {
+	local status=0
+	PLUGIN_REPO_VERSION=$(pm_query "$PLUGIN_PACKAGE") || status=$?
+	case $status in
+	0) return 0 ;;
+	1) return 1 ;;
+	*) die "could not find out whether your repositories provide $PLUGIN_PACKAGE: $PM_LABEL failed (a repository may be unreachable). Fix that and run this again, or choose --method source." ;;
+	esac
+}
+
 plan_resolve_method() {
 	local version choice
 	PLAN_METHOD=''
 
 	if [[ $METHOD == auto || $METHOD == repo ]]; then
-		if version=$(pm_query "$PLUGIN_PACKAGE"); then
+		if plugin_repo_version; then
+			version=$PLUGIN_REPO_VERSION
 			log_info "$PLUGIN_PACKAGE $version is available from your configured repositories."
 			PLAN_METHOD=repo
 			return 0
@@ -154,6 +171,11 @@ _handle_existing_source_build() {
 	fi
 	if ((FORCE)) || [[ -n $PLUGIN_VERSION && $PLUGIN_VERSION != "$installed" ]]; then
 		log_info "Rebuilding over the source build of release $installed."
+		REBUILD_SOURCE=1
+		return 0
+	fi
+	if ! source_module_present; then
+		log_warn "the source build of release $installed is recorded, but its module is no longer on disk: building again."
 		REBUILD_SOURCE=1
 		return 0
 	fi
