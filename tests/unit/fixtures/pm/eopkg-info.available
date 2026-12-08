@@ -1,0 +1,9 @@
+Package found in Solus repository:
+Name: xfce4-docklike-plugin, version: 0.5.0, release: 5
+Summary: Modern, minimalist taskbar for Xfce
+Description: Modern, minimalist taskbar for Xfce
+Licenses: GPL-3.0-or-later
+Component: desktop.xfce
+Dependencies: libxfce4ui libxfce4windowing xfce4-panel
+Distribution: Solus, Dist. Version: 1
+Architecture: x86_64, Installed Size: 287.92 KB, Package Size: 66.04 KB

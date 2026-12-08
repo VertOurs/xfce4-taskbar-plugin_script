@@ -1,0 +1,5 @@
+
+S  | Name                      | Type    | Version   | Arch   | Repository
+---+---------------------------+---------+-----------+--------+------------------------
+i+ | libxfce4windowing-devel   | package | 4.20.2-1.1 | x86_64 | openSUSE-Tumbleweed-Oss
+   | libxfce4windowing-devel   | package | 4.20.4-1.1 | x86_64 | openSUSE-Tumbleweed-Update

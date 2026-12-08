@@ -1,0 +1,4 @@
+ID=Debian
+ID_LIKE=
+VERSION_ID='13'
+PRETTY_NAME="Test system"
