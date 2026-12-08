@@ -62,6 +62,9 @@ Other measures:
   After the copy, every installed entry must be a regular file: a process
   of the user that swapped a checked file for a symlink in the stage is
   caught (the run stops and `--uninstall` removes what was copied).
+- The checked file lists are kept in memory, never re-read from the work
+  directory, and the state files are written by root: what the build left
+  behind cannot change the list of files copied or deleted as root.
 - The build runs without the caller's `CFLAGS`, `LDFLAGS`, `CC`,
   `PKG_CONFIG_*`, `LD_*` and similar variables: what is installed for every
   user does not depend on one user's environment (an rpath into a home
@@ -80,6 +83,16 @@ Other measures:
 - CI runs with read-only token permissions and actions pinned by commit.
 
 ## Known limits
+
+- **Building as your user is not a sandbox.** It protects the system from
+  mistakes in the build, not from a hostile one. The build runs in your
+  session right after `sudo` was used: a process it starts can use your
+  cached `sudo` credentials (by default, for a few minutes and in the same
+  terminal) or a `NOPASSWD` rule, and become root without the installer.
+  It can also change a staged file between the checks and the root copy:
+  a swap for a symlink is detected after the copy, not prevented. The
+  protection against a hostile upstream is the pinned commit, checked when
+  a release is added (see CONTRIBUTING.md).
 
 - **SHA-1.** The commit check relies on git's SHA-1 object ids. Git uses
   collision-detecting SHA-1, which defeats the known collision attacks, but
@@ -104,6 +117,32 @@ Other measures:
 - **Build dependencies stay installed** after a source build, which widens
   the installed software. The installer says so and leaves the removal to
   you, since it cannot know which packages you had before.
+- **`--force` overwrites any conflicting file**, even one that a package
+  owns.
+- **Replacing a source build with the package has no rollback.** Their
+  files overlap, so the build is removed first, then the package
+  installed. If that installation fails, the plugin is gone until a later
+  run succeeds (it tries the package again; `--method source` builds
+  again).
+- **pacman: installing build dependencies can be a partial upgrade.** The
+  installer never runs `pacman -Sy`, but if your package databases are
+  newer than your installed system (after an earlier `pacman -Sy`), the
+  build dependencies come from the newer databases. Run `sudo pacman -Syu`
+  first.
+- **APT: any failing source stops the run.** The refresh uses
+  `apt-get update --error-on=any`, so one broken repository, even one that
+  has nothing to do with the plugin, stops the installer. This is on
+  purpose (a stale index must not be taken for "not packaged");
+  `--no-refresh` skips the refresh.
+- **A failed query reads as "not packaged" on pacman, urpmi, eopkg and
+  moss.** Only the APT, DNF and zypper backends tell a failed query from
+  a missing package.
+- **The description of a third-party source goes to standard error**, the
+  question to the terminal: with `./install.sh 2>log`, you would answer
+  without having read it.
+- **`--uninstall --yes`** passes the package manager's own "yes" option,
+  which may also remove packages that depend on the plugin without asking.
+  Not verified on every package manager.
 - **Pinned commits are only as good as their review.** Adding a release
   means checking the commit against the upstream tag from two independent
   places (see CONTRIBUTING.md).

@@ -10,11 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 A rewrite. Version 1.0.0 no longer worked (upstream dropped `autogen.sh` in
 0.5.1) and installed the plugin where the Debian and Ubuntu panels could not
-load it. The audit is in `docs/AUDIT-INITIAL.md`, the outside review of this
-version in `REVIEW.md`.
+load it. The audit is in `docs/AUDIT-INITIAL.md`, the critical review of this
+version, with the points it leaves open, in `REVIEW.md`.
 
-With this release the project enters maintenance mode: it works and is
-tested by CI, but it is not under active development (see the README).
+With this release the project enters maintenance mode: it is
+feature-complete and tested by CI on 10 distribution releases, but it is
+not under active development and has not been tried on a real desktop
+installation (see the README).
 
 ### Added
 - `install.sh`, which installs the plugin from the distribution's
@@ -31,7 +33,7 @@ tested by CI, but it is not under active development (see the README).
   `--dry-run`, `--yes`, `--no-refresh`, `--force`, `--keep-work-dir`,
   `--verbose`, `--version`; documented exit codes.
 - Detection and removal of the files installed by 1.x.
-- 135 bats unit tests, a container integration test (as root or as a user
+- Unit tests (bats), a container integration test (as root or as a user
   with `sudo`), and a CI matrix of 16 jobs on 10 distribution images, run
   weekly as well; `Makefile`; `docs/DESIGN.md`, `SECURITY.md`,
   `CONTRIBUTING.md`; Dependabot for the pinned GitHub Actions.
@@ -39,9 +41,10 @@ tested by CI, but it is not under active development (see the README).
   files, without setuid bits or group or world write; copy of the manifest
   entries only; prefix limited to `/usr` and `/usr/local`; build without
   the caller's compiler and linker variables; commit verified before
-  checkout; crash-safe install state.
-- A repository that cannot be read stops the installer instead of being
-  taken for "the plugin is not packaged".
+  checkout; checked file lists kept in memory; crash-safe install state.
+- With APT, DNF and zypper, a repository that cannot be read stops the
+  installer instead of being taken for "the plugin is not packaged"; a
+  failed metadata refresh stops it with a hint (`--no-refresh`).
 
 ### Changed
 - The plugin is installed into the libdir of `libxfce4panel-2.0`
