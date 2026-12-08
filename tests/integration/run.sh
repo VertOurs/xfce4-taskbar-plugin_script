@@ -31,6 +31,18 @@ fail() {
 	exit 1
 }
 
+# retry CMD... : the preparation talks to distribution mirrors; a slow
+# mirror should not fail a test of the installer.
+retry() {
+	local attempt
+	for attempt in 1 2 3; do
+		"$@" && return 0
+		printf 'attempt %d failed: %s\n' "$attempt" "$*" >&2
+		sleep $((attempt * 15))
+	done
+	return 1
+}
+
 # Turn a minimal container into something closer to an Xfce desktop: the
 # tools every desktop has, and xfce4-panel itself so that the test can check
 # that the plugin lands where the panel loads plugins from.
@@ -39,22 +51,22 @@ prepare_container() {
 	. /etc/os-release
 	case " $ID ${ID_LIKE:-} " in
 	*" debian "* | *" ubuntu "*)
-		apt-get update
-		DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xfce4-panel
+		retry apt-get update
+		DEBIAN_FRONTEND=noninteractive retry apt-get install -y --no-install-recommends xfce4-panel
 		;;
 	*" arch "*)
 		# The installer never syncs pacman databases (no partial upgrades).
-		pacman -Syu --noconfirm --needed xfce4-panel
+		retry pacman -Syu --noconfirm --needed xfce4-panel
 		;;
 	*" mageia "*)
-		urpmi.update -a
-		urpmi --auto xfce4-panel
+		retry urpmi.update -a
+		retry urpmi --auto xfce4-panel
 		;;
 	*" fedora "*)
-		dnf install -y xfce4-panel
+		retry dnf install -y xfce4-panel
 		;;
 	*" suse "*)
-		zypper --non-interactive install --no-recommends gawk findutils xfce4-panel
+		retry zypper --non-interactive install --no-recommends gawk findutils xfce4-panel
 		;;
 	esac
 }
