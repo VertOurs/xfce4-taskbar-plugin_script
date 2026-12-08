@@ -23,11 +23,12 @@ pm_refresh() {
 # the highest version found. When the search is by name, rows for other
 # names are ignored.
 _zypper_search_version() {
-	local name=$1 out version
+	local name=$1 out version status=0
 	shift
 	# zypper exits 104 when nothing matches and 106 when a repository could
-	# not be refreshed: the table is parsed whatever the exit status.
-	out=$(LC_ALL=C zypper --non-interactive --quiet search --details --match-exact --type package "$@" 2>/dev/null) || true
+	# not be refreshed: the table is parsed whatever the exit status, and an
+	# empty one only means "absent" when zypper could read every repository.
+	out=$(LC_ALL=C zypper --non-interactive --quiet search --details --match-exact --type package "$@" 2>/dev/null) || status=$?
 	version=$(awk -F'|' -v want="$name" '
 		NF >= 6 {
 			n = $2; v = $4
@@ -37,7 +38,12 @@ _zypper_search_version() {
 			if (want != "" && n != want) next
 			print v
 		}' <<<"$out" | LC_ALL=C sort -V | tail -n 1)
-	[[ -n $version ]] || return 1
+	if [[ -z $version ]]; then
+		if ((status == 0 || status == 104)); then
+			return 1
+		fi
+		return 2
+	fi
 	version_normalize "$version"
 }
 

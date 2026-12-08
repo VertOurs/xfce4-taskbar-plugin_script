@@ -158,7 +158,12 @@ _mlo_record_added_media() {
 # Called from a condition: every step checks its own status.
 tp_install() {
 	local before
-	before=$(_urpmi_media) || before=''
+	# The media added are found by difference: without a reliable "before",
+	# a rollback would remove the distribution's own media.
+	if ! before=$(_urpmi_media) || [[ -z $before ]]; then
+		log_error "could not list the urpmi media (is another urpmi running?): MLO was not added."
+		return 1
+	fi
 	if ! run_root urpmi.addmedia --distrib "$(_mlo_url)"; then
 		# It may have added some media before failing.
 		((DRY_RUN)) || _mlo_record_added_media "$before"

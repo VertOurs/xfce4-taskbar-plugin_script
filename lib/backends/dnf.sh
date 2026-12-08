@@ -22,7 +22,9 @@ pm_refresh() {
 
 _dnf_repoquery_version() {
 	local out
-	out=$(LC_ALL=C dnf -q repoquery --latest-limit=1 --queryformat '%{version}\n' "$@" 2>/dev/null) || return 1
+	# Nothing found is an empty answer; a failure (unreachable repository,
+	# since skip_if_unavailable is off by default) is reported as such.
+	out=$(LC_ALL=C dnf -q repoquery --latest-limit=1 --queryformat '%{version}\n' "$@" 2>/dev/null) || return 2
 	out=$(sed -n '/./{p;q;}' <<<"$out")
 	[[ -n $out ]] || return 1
 	printf '%s\n' "$out"

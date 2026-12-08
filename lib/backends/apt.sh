@@ -25,13 +25,15 @@ pm_init() {
 }
 
 pm_refresh() {
-	run_root apt-get update
+	# Without --error-on=any (APT 2.1.16 and later), apt-get update exits 0
+	# when a repository cannot be fetched, and the plugin would look absent.
+	run_root apt-get update --error-on=any
 }
 
 # pm_query PACKAGE : print the candidate (installable) upstream version.
 pm_query() {
 	local out candidate
-	out=$(LC_ALL=C apt-cache policy "$1" 2>/dev/null) || return 1
+	out=$(LC_ALL=C apt-cache policy "$1" 2>/dev/null) || return 2
 	candidate=$(awk '$1 == "Candidate:" { print $2; exit }' <<<"$out")
 	[[ -n $candidate && $candidate != '(none)' ]] || return 1
 	version_normalize "$candidate"

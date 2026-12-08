@@ -136,12 +136,14 @@ tp_install() {
 	local dir="$WORK_DIR/aur"
 	run_cmd git clone --depth 1 "$AUR_GIT_URL" "$dir" || return 1
 	if ((!DRY_RUN && !ASSUME_YES)); then
+		# cat -v and %q: escape sequences in the PKGBUILD or in file names
+		# must not be able to hide lines from the reader.
 		log_info "PKGBUILD to be built ($dir/PKGBUILD):"
-		cat -- "$dir/PKGBUILD" >&2 || return 1
+		cat -v -- "$dir/PKGBUILD" >&2 || return 1
 		# Install scriptlets run as root and patches change the code: they
 		# deserve a look as much as the PKGBUILD.
 		log_info "Files in the AUR repository (review them in $dir before answering):"
-		(cd -- "$dir" && find . -path ./.git -prune -o -type f -print) | sed 's|^\./|    |' >&2
+		(cd -- "$dir" && find . -path ./.git -prune -o -type f -print0) | xargs -0 -r printf '    %q\n' >&2
 		confirm "Build and install this package?" n || die "$EXIT_ABORTED" "aborted by user"
 	fi
 	local -a makepkg_flags=(--syncdeps --install --needed --clean)

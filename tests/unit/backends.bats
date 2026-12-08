@@ -94,6 +94,13 @@ readonly THIRD_PARTY_INTERFACE=(tp_describe tp_install tp_rollback tp_removal_hi
 	run ! pm_query no-such-package
 }
 
+@test "apt: the refresh fails when a repository cannot be fetched" {
+	load_installer apt
+	DRY_RUN=1
+	run pm_refresh
+	[[ $output == *'apt-get update --error-on=any'* ]]
+}
+
 @test "apt: only the 'installed' dpkg state counts as installed" {
 	load_installer apt
 	dpkg-query() { printf '%s' "$DPKG_STATUS"; }
@@ -210,7 +217,15 @@ pacman_with_aur_package() {
 	dnf() { printf '\n0.5.1\n'; }
 	[ "$(pm_query xfce4-docklike-plugin)" = 0.5.1 ]
 	dnf() { :; }
-	run ! pm_query xfce4-docklike-plugin
+	run pm_query xfce4-docklike-plugin
+	[ "$status" -eq 1 ]
+}
+
+@test "dnf: a failing repoquery is an error, not an absent package" {
+	load_installer dnf
+	dnf() { return 1; }
+	run pm_query xfce4-docklike-plugin
+	[ "$status" -eq 2 ]
 }
 
 @test "dnf: the EPEL hint is shown on RHEL rebuilds only" {
@@ -241,7 +256,20 @@ pacman_with_aur_package() {
 		echo 'No matching items found.'
 		return 104
 	}
-	run ! pm_query xfce4-docklike-plugin
+	run pm_query xfce4-docklike-plugin
+	[ "$status" -eq 1 ]
+}
+
+@test "zypper: an unreadable repository (exit 106) is an error unless another one has the plugin" {
+	load_installer zypper
+	zypper() { return 106; }
+	run pm_query xfce4-docklike-plugin
+	[ "$status" -eq 2 ]
+	zypper() {
+		cat "$FIXTURES/pm/zypper-search.name"
+		return 106
+	}
+	[ "$(pm_query xfce4-docklike-plugin)" = 0.5.1 ]
 }
 
 # --- urpmi -----------------------------------------------------------------
@@ -299,6 +327,22 @@ pacman_with_aur_package() {
 	run tp_install
 	[ "$status" -eq 1 ]
 	grep -qx 'urpmi.removemedia MLO Release' "$CALLS"
+}
+
+@test "urpmi: MLO is not added when the media cannot be listed first" {
+	load_installer urpmi
+	use_os mageia-9
+	os_arch() { echo x86_64; }
+	ROOT_CMD=()
+	CALLS="$BATS_TEST_TMPDIR/calls"
+	: >"$CALLS"
+	urpmq() { return 1; }
+	urpmi.addmedia() { echo urpmi.addmedia >>"$CALLS"; }
+	urpmi.removemedia() { echo urpmi.removemedia >>"$CALLS"; }
+	run tp_install
+	[ "$status" -eq 1 ]
+	[[ $output == *'MLO was not added'* ]]
+	[ ! -s "$CALLS" ]
 }
 
 @test "urpmi: tp_describe tells that MLO is not part of Mageia" {
