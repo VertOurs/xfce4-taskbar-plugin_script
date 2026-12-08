@@ -148,12 +148,10 @@ assert_installed() {
 
 	# The module must sit next to the panel's own plugins, otherwise the
 	# panel lists the plugin but cannot load it (the 1.x bug).
-	if panel_dir=$(panel_plugin_dir); then
-		[[ $module == "$panel_dir/libdocklike.so" ]] || fail "module installed in $(dirname "$module"), panel loads from $panel_dir"
-		printf 'panel plugin directory: %s (match)\n' "$panel_dir"
-	else
-		printf 'panel plugin directory: xfce4-panel not installed, location check skipped\n'
-	fi
+	# The plugin depends on xfce4-panel, so its clock plugin must be there.
+	panel_dir=$(panel_plugin_dir) || fail "xfce4-panel's own plugins not found: cannot check the module location"
+	[[ $module == "$panel_dir/libdocklike.so" ]] || fail "module installed in $(dirname "$module"), panel loads from $panel_dir"
+	printf 'panel plugin directory: %s (match)\n' "$panel_dir"
 
 	missing=$(ldd "$module" | grep 'not found' || true)
 	[[ -z $missing ]] || fail "unresolved libraries: $missing"

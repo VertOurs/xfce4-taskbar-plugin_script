@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Keeps the actions pinned by commit in .github/workflows up to date.
 version: 2
 updates:

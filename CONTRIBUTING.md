@@ -14,7 +14,7 @@ tests. Please keep changes small and focused.
 - [bats-core](https://github.com/bats-core/bats-core) 1.5 or later
 - Docker or Podman, for the integration tests
 
-On Debian or Ubuntu: `sudo apt-get install shellcheck shfmt bats`.
+On Ubuntu 24.04, as in CI: `sudo apt-get install shellcheck shfmt bats`.
 
 ## Before opening a pull request
 

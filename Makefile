@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
 # Developer entry points. CI runs the same targets (.github/workflows/ci.yml).
 
 SHELL_FILES := install.sh script.sh $(wildcard lib/*.sh lib/backends/*.sh) \
@@ -23,7 +25,8 @@ lint:
 test:
 	bats tests/unit
 
-# Runs the real installer as root in a throwaway container: needs Docker
+# Runs the real installer in a throwaway container, as root (or as a user
+# with sudo when AS_USER=1): needs Docker
 # (or Podman with DOCKER=podman) and network access to the distribution's
 # mirrors and to the upstream git repository.
 DOCKER ?= docker
