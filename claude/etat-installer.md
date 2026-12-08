@@ -1,9 +1,11 @@
 # État du projet : xfce4-docklike-installer
 
-Dernière synchro : 08/12/2026 (version 2.0.0 publiée, passage en
+Dernière synchro : 08/12/2026 (version 2.0.0 prête, passage en
 maintenance).
 Branche de travail : `claude/repo-audit-refactor-wi8m52`, PR #1 ouverte
-vers `main` ; tag `v2.0.0` posé sur la tête de la PR.
+vers `main`, CI verte. Tag `v2.0.0` **pas encore posé** : la session cloud
+n'a pas le droit de pousser des tags (refus 403), à faire par le
+propriétaire.
 
 ## Statut
 
@@ -68,12 +70,20 @@ actuel) ; c'est écrit dans le README et dans `REVIEW.md`.
 
 ## Prochaines étapes
 
-1. Fusionner la PR #1 dans `main` (commit de fusion, pour garder le tag
-   `v2.0.0` dans l'historique de `main`).
-2. Réglages du dépôt (propriétaire) : description et sujets, signalement
-   privé des vulnérabilités, release GitHub à partir du tag si souhaité.
-3. Surveiller l'exécution hebdomadaire de la CI ; GitHub la met en pause
+1. Fusionner la PR #1 dans `main` avec un **commit de fusion** (pas
+   squash) : `REVIEW.md` cite des commits de la branche, qui doivent rester
+   dans l'historique de `main`.
+2. Poser le tag `v2.0.0` sur `main` après la fusion (par exemple en créant
+   une release GitHub avec le nouveau tag `v2.0.0`, cible `main`).
+3. Optionnel : deux messages de commit de la branche gardent l'ancien
+   vocabulaire (`2246c37` et `a4ba5e0`, plus une phrase de `b336381`). Les
+   reformuler demande de réécrire l'historique de la branche et de la
+   pousser en force, ce qui a été refusé dans la session : à décider avant
+   la fusion, sinon c'est définitif.
+4. Réglages du dépôt (propriétaire) : description et sujets, signalement
+   privé des vulnérabilités.
+5. Surveiller l'exécution hebdomadaire de la CI ; GitHub la met en pause
    après 60 jours sans activité (relance depuis l'onglet Actions).
-4. Si une distribution casse et que personne ne corrige : archiver le dépôt.
-5. Si le projet repart : suivre l'ordre de « Décision pour la maintenance »
+6. Si une distribution casse et que personne ne corrige : archiver le dépôt.
+7. Si le projet repart : suivre l'ordre de « Décision pour la maintenance »
    dans `REVIEW.md` (tests Q6 et Q7 d'abord).
