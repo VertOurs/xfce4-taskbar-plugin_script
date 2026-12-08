@@ -66,7 +66,15 @@ prepare_container() {
 		retry pacman -Syu --noconfirm --needed xfce4-panel
 		;;
 	*" mageia "*)
-		retry urpmi.update -a
+		# The image's media point to a single mirror. When it does not
+		# answer, use Mageia's mirror list instead (example given by
+		# urpmi.addmedia --help).
+		if ! urpmi.update -a; then
+			echo 'the configured mirror failed: switching to the Mageia mirror list' >&2
+			urpmi.removemedia -a
+			# shellcheck disable=SC2016 # $MIRRORLIST is expanded by urpmi
+			retry urpmi.addmedia --distrib --mirrorlist '$MIRRORLIST'
+		fi
 		retry urpmi --auto xfce4-panel
 		;;
 	*" fedora "*)
