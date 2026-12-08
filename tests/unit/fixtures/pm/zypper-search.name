@@ -1,0 +1,5 @@
+
+S | Name                          | Type    | Version   | Arch   | Repository
+--+-------------------------------+---------+-----------+--------+------------------------
+  | xfce4-docklike-plugin         | package | 0.5.1-1.2 | x86_64 | openSUSE-Tumbleweed-Oss
+  | xfce4-docklike-plugin-lang    | package | 0.5.1-1.2 | noarch | openSUSE-Tumbleweed-Oss

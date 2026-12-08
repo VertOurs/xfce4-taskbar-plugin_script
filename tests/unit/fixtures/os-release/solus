@@ -1,0 +1,6 @@
+NAME="Solus"
+VERSION="4.7"
+ID="solus"
+VERSION_CODENAME=endurance
+VERSION_ID="4.7"
+PRETTY_NAME="Solus 4.7 Endurance"
