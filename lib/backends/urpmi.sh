@@ -135,9 +135,10 @@ MLO repository (Mageia Linux Online) packages Xfce extras for this release.
 MLO is not run by Mageia: its packages get no review or quality control
 from the Mageia team. Note that Mageia ${OS_VERSION_ID} reached its end of life on
 ${MLO_EOL_DATE}: upgrading to Mageia 10, which packages the plugin, is the
-better fix. If you choose MLO, this medium is added to urpmi:
+better fix. If you choose MLO, the media of this distribution tree are added
+to urpmi:
     $(_mlo_url)
-and removed again if it turns out not to provide the plugin.
+and removed again if they turn out not to provide the plugin.
 EOF
 }
 
@@ -145,18 +146,30 @@ _urpmi_media() {
 	LC_ALL=C urpmq --list-media 2>/dev/null | LC_ALL=C sort
 }
 
+# _mlo_record_added_media BEFORE : set MLO_ADDED_MEDIA to the media that
+# are configured now and were not in BEFORE.
+_mlo_record_added_media() {
+	local before=$1 after
+	after=$(_urpmi_media) || after=''
+	mapfile -t MLO_ADDED_MEDIA < <(LC_ALL=C comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed '/^$/d')
+	log_debug "media added: ${MLO_ADDED_MEDIA[*]:-none}"
+}
+
 # Called from a condition: every step checks its own status.
 tp_install() {
-	local before after
+	local before
 	before=$(_urpmi_media) || before=''
-	run_root urpmi.addmedia --distrib "$(_mlo_url)" || return 1
+	if ! run_root urpmi.addmedia --distrib "$(_mlo_url)"; then
+		# It may have added some media before failing.
+		((DRY_RUN)) || _mlo_record_added_media "$before"
+		tp_rollback
+		return 1
+	fi
 	if ((DRY_RUN)); then
 		pm_install "$PLUGIN_PACKAGE"
 		return
 	fi
-	after=$(_urpmi_media) || after=''
-	mapfile -t MLO_ADDED_MEDIA < <(LC_ALL=C comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed '/^$/d')
-	log_debug "media added: ${MLO_ADDED_MEDIA[*]:-none}"
+	_mlo_record_added_media "$before"
 	if ! pm_query "$PLUGIN_PACKAGE" >/dev/null; then
 		log_warn "MLO does not provide $PLUGIN_PACKAGE for Mageia $OS_VERSION_ID."
 		tp_rollback

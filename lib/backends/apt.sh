@@ -122,7 +122,11 @@ tp_install() {
 	if ! command -v add-apt-repository >/dev/null 2>&1; then
 		pm_install software-properties-common || return 1
 	fi
-	run_root add-apt-repository -y "$APT_PPA" || return 1
+	# --no-update: pm_refresh below updates once, and reports its failure.
+	if ! run_root add-apt-repository -y --no-update "$APT_PPA"; then
+		tp_rollback
+		return 1
+	fi
 	if ! pm_refresh; then
 		tp_rollback
 		return 1
@@ -140,7 +144,7 @@ tp_install() {
 
 tp_rollback() {
 	log_info "Removing $APT_PPA"
-	run_root add-apt-repository --remove -y "$APT_PPA" || log_warn "could not remove $APT_PPA, remove it manually"
+	run_root add-apt-repository --remove -y --no-update "$APT_PPA" || log_warn "could not remove $APT_PPA, remove it manually"
 	pm_refresh || true
 }
 

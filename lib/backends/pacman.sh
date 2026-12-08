@@ -92,7 +92,9 @@ tp_describe() {
 The AUR (Arch User Repository) provides "${AUR_PACKAGE}". AUR packages are
 user-submitted build scripts (PKGBUILD) that are not reviewed by Arch Linux:
 read the PKGBUILD before building it. This "-git" package builds the latest
-upstream development code, not a release.
+upstream development code, not a release. Without an AUR helper, this
+script shows the PKGBUILD and the repository's files before building
+(not with --yes); with paru or yay, their own review step applies.
 EOF
 }
 
@@ -121,7 +123,11 @@ tp_install() {
 	if ((!DRY_RUN && !ASSUME_YES)); then
 		log_info "PKGBUILD to be built ($dir/PKGBUILD):"
 		cat -- "$dir/PKGBUILD" >&2 || return 1
-		confirm "Build and install this PKGBUILD?" n || die "$EXIT_ABORTED" "aborted by user"
+		# Install scriptlets run as root and patches change the code: they
+		# deserve a look as much as the PKGBUILD.
+		log_info "Files in the AUR repository (review them in $dir before answering):"
+		(cd -- "$dir" && find . -path ./.git -prune -o -type f -print) | sed 's|^\./|    |' >&2
+		confirm "Build and install this package?" n || die "$EXIT_ABORTED" "aborted by user"
 	fi
 	local -a makepkg_flags=(--syncdeps --install --needed --clean)
 	((ASSUME_YES)) && makepkg_flags+=(--noconfirm)

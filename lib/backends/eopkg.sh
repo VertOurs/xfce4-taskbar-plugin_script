@@ -88,7 +88,7 @@ pm_build_deps() {
 			xfce4-panel-devel libxfce4ui-devel libxfce4util-devel
 		;;
 	meson)
-		printf '%s\n' meson ninja libxfce4windowing-devel libxi-devel
+		printf '%s\n' meson ninja libxfce4windowing-devel libxi-devel libgtk-layer-shell-devel
 		;;
 	autotools)
 		printf '%s\n' xfce4-dev-tools intltool libwnck-devel

@@ -117,6 +117,36 @@ readonly THIRD_PARTY_INTERFACE=(tp_describe tp_install tp_rollback tp_removal_hi
 	run ! pm_third_party
 }
 
+@test "apt: a failure to add the PPA is rolled back" {
+	load_installer apt
+	use_os ubuntu-24.04
+	ROOT_CMD=()
+	CALLS="$BATS_TEST_TMPDIR/calls"
+	add-apt-repository() {
+		echo "add-apt-repository $*" >>"$CALLS"
+		[[ " $* " == *' --remove '* ]]
+	}
+	apt-get() { echo "apt-get $*" >>"$CALLS"; }
+	run tp_install
+	[ "$status" -eq 1 ]
+	grep -qx 'add-apt-repository -y --no-update ppa:xubuntu-dev/extras' "$CALLS"
+	grep -qx 'add-apt-repository --remove -y --no-update ppa:xubuntu-dev/extras' "$CALLS"
+}
+
+@test "apt: the PPA is removed again when it does not provide the plugin" {
+	load_installer apt
+	use_os ubuntu-24.04
+	ROOT_CMD=()
+	CALLS="$BATS_TEST_TMPDIR/calls"
+	add-apt-repository() { echo "add-apt-repository $*" >>"$CALLS"; }
+	apt-get() { echo "apt-get $*" >>"$CALLS"; }
+	apt-cache() { :; }
+	run tp_install
+	[ "$status" -eq 1 ]
+	grep -q -- '--remove' "$CALLS"
+	run ! grep -q 'apt-get install' "$CALLS"
+}
+
 # --- pacman ----------------------------------------------------------------
 
 @test "pacman: the version is read from pacman -Si" {
@@ -229,12 +259,32 @@ readonly THIRD_PARTY_INTERFACE=(tp_describe tp_install tp_rollback tp_removal_hi
 	run ! pm_third_party
 }
 
+@test "urpmi: media added by a failed urpmi.addmedia are removed again" {
+	load_installer urpmi
+	use_os mageia-9
+	os_arch() { echo x86_64; }
+	ROOT_CMD=()
+	CALLS="$BATS_TEST_TMPDIR/calls"
+	MEDIA="$BATS_TEST_TMPDIR/media"
+	printf '%s\n' 'Core Release' >"$MEDIA"
+	urpmq() { [[ $1 == --list-media ]] && cat "$MEDIA"; }
+	urpmi.addmedia() {
+		echo 'MLO Release' >>"$MEDIA"
+		return 1
+	}
+	urpmi.removemedia() { echo "urpmi.removemedia $*" >>"$CALLS"; }
+	run tp_install
+	[ "$status" -eq 1 ]
+	grep -qx 'urpmi.removemedia MLO Release' "$CALLS"
+}
+
 @test "urpmi: tp_describe tells that MLO is not part of Mageia" {
 	load_installer urpmi
 	use_os mageia-9
 	os_arch() { echo x86_64; }
 	run tp_describe
 	[[ $output == *'MLO is not run by Mageia'* ]]
+	[[ $output == *'reached its end of life on'* ]]
 	[[ $output == *'repository.mageialinux-online.org/9/x86_64'* ]]
 }
 
@@ -247,6 +297,11 @@ readonly THIRD_PARTY_INTERFACE=(tp_describe tp_install tp_rollback tp_removal_hi
 	run ! pm_installed xfce4-docklike-plugin
 	eopkg() { cat "$FIXTURES/pm/eopkg-info.installed"; }
 	pm_installed xfce4-docklike-plugin
+}
+
+@test "eopkg: a 0.5.1 build gets gtk-layer-shell (Wayland support)" {
+	load_installer eopkg
+	pm_build_deps meson | grep -qx libgtk-layer-shell-devel
 }
 
 @test "eopkg: components are installed with --component" {
